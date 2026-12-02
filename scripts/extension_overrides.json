@@ -68,5 +68,9 @@
   "image/x-exr": {
     "source": "custom",
     "extensions": ["exr"]
+  },
+  "text/gemini": {
+    "source": "custom",
+    "extensions": ["gmi", "gemini"]
   }
 }

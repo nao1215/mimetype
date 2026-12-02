@@ -2525,3 +2525,22 @@ pub fn detect_with_filename_empty_bytes_without_a_known_extension_is_an_error_te
   assert mimetype.detect_with_filename(<<>>, "archive.unknown-ext")
     == Error(Nil)
 }
+
+pub fn gemini_extensions_map_to_text_gemini_test() {
+  assert mimetype.extension_to_mime_type("gmi")
+    |> result.map(mimetype.to_string)
+    == Ok("text/gemini")
+  assert mimetype.filename_to_mime_type("index.gemini")
+    |> result.map(mimetype.to_string)
+    == Ok("text/gemini")
+  assert mimetype.mime_type_to_extensions(mt("text/gemini"))
+    == ["gmi", "gemini"]
+}
+
+pub fn detect_with_filename_reads_a_gemtext_file_as_text_gemini_test() {
+  let page = <<"# Capsule\n\n=> gemini://example.org/ Home\n":utf8>>
+  assert mimetype.detect_with_filename(page, "index.gmi")
+    |> result.map(mimetype.essence)
+    == Ok("text/gemini")
+  assert mimetype.is_text(mt("text/gemini"))
+}

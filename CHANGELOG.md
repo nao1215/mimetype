@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- The `gmi` and `gemini` extensions map to `text/gemini`, the gemtext format of the Gemini protocol. mime-db has no entry for it.
+
 ### Fixed
 
 - `accept.parse` keeps the parameters of `type/*` and `*/*` ranges (RFC 9110 section 12.5.1). `TypeWildcard` gains a `parameters` field and `AnyType` becomes `AnyType(parameters:)`, which breaks code that pattern matches on them.

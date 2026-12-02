@@ -40,8 +40,8 @@ module mimetype/accept
     AcceptItem(range: MediaRange, quality: Float)
   type MediaRange
     Specific(mimetype.MimeType)
-    TypeWildcard(type_: String, parameters: List(#(String, String)))
-    AnyType(parameters: List(#(String, String)))
+    TypeWildcard(type_: String)
+    AnyType
   type ValueItem
     ValueItem(value: String, quality: Float)
   fn negotiate(List(AcceptItem), List(mimetype.MimeType)) -> Result(mimetype.MimeType, Nil)

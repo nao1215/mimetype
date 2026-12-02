@@ -4,7 +4,11 @@
 
 ## Examples and unit tests
 
-`test/mimetype_test.gleam` checks parsing, extension lookup, every magic-number signature and the detection entry points with fixed inputs; `test/mimetype_accept_test.gleam` does the same for the `Accept` family of headers, including the examples of RFC 9110 section 12.5. `test/readme_test.gleam` runs the examples from the README and the doc comments. `test/mimetype_boundary_test.gleam` holds the boundary cases that mutation testing showed were missing. Tests use Gleam's `assert`.
+`test/mimetype_test.gleam` checks parsing, extension lookup, every magic-number signature and the detection entry points with fixed inputs; `test/mimetype_accept_test.gleam` does the same for the `Accept` family of headers, including the examples of RFC 9110 section 12.5. It also checks that the first 32 bytes of a PNG, JPEG or WebP file are enough for `detect`, and how empty input is handled. `test/readme_test.gleam` runs the examples from the README and the doc comments. `test/mimetype_boundary_test.gleam` holds the boundary cases that mutation testing showed were missing. Tests use Gleam's `assert`.
+
+## Public API
+
+`test/public_api.txt` lists every public type, constructor, constant and function signature, written by `scripts/public_api.py` from `gleam export package-interface`. CI runs `just public-api-check`, which fails when the API no longer matches the file, so a removed function, a changed signature or a new constructor shows up in review. After an intended change, run `just public-api-update` and commit the file.
 
 ## Generated properties
 

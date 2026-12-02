@@ -1,0 +1,51 @@
+// Public API of mimetype, from `gleam export package-interface`.
+// Regenerate with `python3 scripts/public_api.py update` and review the diff:
+// a removed or changed line breaks callers, and so does a new constructor.
+
+module mimetype
+  type MimeType
+  type ParseError
+    EmptyMimeType
+    InvalidMimeType(String)
+    InvalidParameterName(name: String)
+    InvalidParameterValue(parameter: String, byte: Int)
+    MalformedParameter(segment: String)
+  const octet_stream: MimeType
+  fn ancestors(MimeType) -> List(MimeType)
+  fn charset(MimeType) -> Result(String, Nil)
+  fn detect(BitArray) -> Result(MimeType, Nil)
+  fn detect_charset(BitArray) -> Result(String, Nil)
+  fn detect_signature_only(BitArray) -> Result(MimeType, Nil)
+  fn detect_with_extension(BitArray, String) -> Result(MimeType, Nil)
+  fn detect_with_filename(BitArray, String) -> Result(MimeType, Nil)
+  fn essence(MimeType) -> String
+  fn extension_to_mime_type(String) -> Result(MimeType, Nil)
+  fn filename_to_mime_type(String) -> Result(MimeType, Nil)
+  fn is_a(MimeType, MimeType) -> Bool
+  fn is_audio(MimeType) -> Bool
+  fn is_image(MimeType) -> Bool
+  fn is_text(MimeType) -> Bool
+  fn is_video(MimeType) -> Bool
+  fn mime_type_to_extensions(MimeType) -> List(String)
+  fn parameter(MimeType, String) -> Result(String, Nil)
+  fn parse(String) -> Result(MimeType, ParseError)
+  fn parse_strict(String) -> Result(MimeType, ParseError)
+  fn to_string(MimeType) -> String
+
+module mimetype/accept
+  type AcceptError
+    InvalidQValue(raw: String)
+    InvalidMediaRange(raw: String)
+  type AcceptItem
+    AcceptItem(range: MediaRange, quality: Float)
+  type MediaRange
+    Specific(mimetype.MimeType)
+    TypeWildcard(type_: String, parameters: List(#(String, String)))
+    AnyType(parameters: List(#(String, String)))
+  type ValueItem
+    ValueItem(value: String, quality: Float)
+  fn negotiate(List(AcceptItem), List(mimetype.MimeType)) -> Result(mimetype.MimeType, Nil)
+  fn negotiate_value(List(ValueItem), List(String)) -> Result(String, Nil)
+  fn parse(String) -> Result(List(AcceptItem), AcceptError)
+  fn parse_values(String) -> Result(List(ValueItem), AcceptError)
+  fn prefer(List(AcceptItem)) -> List(AcceptItem)

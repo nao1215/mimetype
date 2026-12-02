@@ -2473,3 +2473,55 @@ fn is_zip(mime: mimetype.MimeType) -> Bool {
 fn is_xml(mime: mimetype.MimeType) -> Bool {
   mimetype.is_a(mime, mt("application/xml"))
 }
+
+// The first 32 bytes of real files, the size a caller that only reads a
+// file's head passes. The result is the bare essence, without parameters.
+pub fn detect_first_32_bytes_of_png_test() {
+  let head = <<
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49,
+    0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10, 0x08, 0x06,
+    0x00, 0x00, 0x00, 0x1F, 0xF3, 0xFF,
+  >>
+  assert mimetype.detect(head) |> result.map(mimetype.to_string)
+    == Ok("image/png")
+}
+
+pub fn detect_first_32_bytes_of_jpeg_test() {
+  let head = <<
+    0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01,
+    0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x08,
+    0x06, 0x06, 0x07, 0x06, 0x05, 0x08,
+  >>
+  assert mimetype.detect(head) |> result.map(mimetype.to_string)
+    == Ok("image/jpeg")
+}
+
+pub fn detect_first_32_bytes_of_webp_test() {
+  let head = <<
+    "RIFF":utf8, 0x24, 0x00, 0x00, 0x00, "WEBP":utf8, "VP8 ":utf8, 0x18, 0x00,
+    0x00, 0x00, 0x30, 0x01, 0x00, 0x9D, 0x01, 0x2A, 0x10, 0x00, 0x10, 0x00, 0x00,
+    0x47,
+  >>
+  assert bit_array.byte_size(head) == 32
+  assert mimetype.detect(head) |> result.map(mimetype.to_string)
+    == Ok("image/webp")
+}
+
+pub fn detect_empty_bytes_is_an_error_test() {
+  assert mimetype.detect(<<>>) == Error(Nil)
+}
+
+pub fn detect_with_filename_empty_bytes_uses_a_known_extension_test() {
+  assert mimetype.detect_with_filename(<<>>, "photo.png")
+    |> result.map(mimetype.to_string)
+    == Ok("image/png")
+  assert mimetype.detect_with_filename(<<>>, "notes.txt")
+    |> result.map(mimetype.essence)
+    == Ok("text/plain")
+}
+
+pub fn detect_with_filename_empty_bytes_without_a_known_extension_is_an_error_test() {
+  assert mimetype.detect_with_filename(<<>>, "README") == Error(Nil)
+  assert mimetype.detect_with_filename(<<>>, "archive.unknown-ext")
+    == Error(Nil)
+}

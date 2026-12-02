@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-02
+
 ### Added
 
 - The `gmi` and `gemini` extensions map to `text/gemini`, the gemtext format of the Gemini protocol. mime-db has no entry for it.

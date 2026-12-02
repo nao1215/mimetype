@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-02
+
 ### Fixed
 
 - Reverted the breaking change to `accept` in 0.29.0. `TypeWildcard(type_:)` and `AnyType` have their 0.28.x shape again, and `accept.parse`, `accept.prefer` and `accept.negotiate` behave as in 0.28.x: parameters on `type/*` and `*/*` ranges are ignored. The wildcard parameter matching from 0.29.0 is gone with it, because the 0.28.x types have nowhere to keep those parameters. The `gmi` and `gemini` extensions still map to `text/gemini`. Do not use 0.29.0.

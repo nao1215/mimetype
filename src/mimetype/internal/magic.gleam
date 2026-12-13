@@ -286,7 +286,12 @@ fn matches(bytes: BitArray, signature: Signature) -> Bool {
       has_bytes_at(bytes, 0, ebml_header)
       && contains(
         bytes,
-        <<0x42, 0x82, { 0x80 + string.byte_size(doc_type) }, doc_type:utf8>>,
+        <<
+          0x42,
+          0x82,
+          { 0x80 + bit_array.byte_size(<<doc_type:utf8>>) },
+          doc_type:utf8,
+        >>,
         ebml_search_window,
       )
     FtypBrand(_, prefixes) ->

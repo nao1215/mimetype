@@ -112,7 +112,7 @@
 {"file":"src/mimetype/internal/magic.gleam","line":279,"column":6,"function":"matches","mutator":"== -> !=","text":"names == []","status":"KILLED"},
 {"file":"src/mimetype/internal/magic.gleam","line":280,"column":0,"function":"matches","mutator":"|| -> &&","text":"|| list.any(names, fn(name) {","status":"KILLED"},
 {"file":"src/mimetype/internal/magic.gleam","line":287,"column":0,"function":"matches","mutator":"&& -> ||","text":"&& contains(","status":"KILLED"},
-{"file":"src/mimetype/internal/magic.gleam","line":289,"column":21,"function":"matches","mutator":"+ -> -","text":"<<0x42, 0x82, { 0x80 + string.byte_size(doc_type) }, doc_type:utf8>>,","status":"KILLED"},
+{"file":"src/mimetype/internal/magic.gleam","line":292,"column":7,"function":"matches","mutator":"+ -> -","text":"{ 0x80 + bit_array.byte_size(<<doc_type:utf8>>) },","status":"KILLED"},
 {"file":"src/mimetype/internal/magic.gleam","line":293,"column":27,"function":"matches","mutator":">= -> >","text":"bit_array.byte_size(bytes) >= 12","status":"KILLED"},
 {"file":"src/mimetype/internal/magic.gleam","line":294,"column":0,"function":"matches","mutator":"&& -> ||","text":"&& has_bytes_at(bytes, 4, <<\"ftyp\":utf8>>)","status":"KILLED"},
 {"file":"src/mimetype/internal/magic.gleam","line":295,"column":0,"function":"matches","mutator":"&& -> ||","text":"&& list.any(prefixes, fn(prefix) {","status":"KILLED"},

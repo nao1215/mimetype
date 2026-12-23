@@ -52,6 +52,6 @@
 | `mimetype/internal/magic` | 99 | 2 | 0 | 98.0% |
 | `mimetype/internal/parse` | 13 | 0 | 0 | 100.0% |
 | `mimetype/internal/predicates` | 17 | 0 | 0 | 100.0% |
-| `mimetype/internal/text` | 52 | 0 | 0 | 100.0% |
-| all | 291 | 2 | 0 | 99.3% |
+| `mimetype/internal/text` | 49 | 0 | 0 | 100.0% |
+| all | 288 | 2 | 0 | 99.3% |
 <!-- mutation:end -->

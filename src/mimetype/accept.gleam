@@ -94,10 +94,14 @@ pub type AcceptError {
 /// ```
 ///
 pub fn parse(header: String) -> Result(List(AcceptItem), AcceptError) {
+  header_entries(header)
+  |> list.try_map(parse_entry)
+}
+
+fn header_entries(header: String) -> List(String) {
   parse_internal.split_unquoted(header, on: ",")
   |> list.map(string.trim)
   |> list.filter(fn(entry) { entry != "" })
-  |> list.try_map(parse_entry)
 }
 
 fn parse_entry(entry: String) -> Result(AcceptItem, AcceptError) {
@@ -308,9 +312,7 @@ fn parameters(mime: MimeType) -> List(#(String, String)) {
 /// ```
 ///
 pub fn parse_values(header: String) -> Result(List(ValueItem), AcceptError) {
-  parse_internal.split_unquoted(header, on: ",")
-  |> list.map(string.trim)
-  |> list.filter(fn(entry) { entry != "" })
+  header_entries(header)
   |> list.try_map(fn(entry) {
     accept_internal.parse_value(entry)
     |> result.map(fn(pair) { ValueItem(value: pair.0, quality: pair.1) })
@@ -372,8 +374,9 @@ pub fn negotiate_value(
 }
 
 // The longest entry equal to the offer, or a primary language subtag
-// that the offer starts with followed by `-`, decides. Without one, `*` does, and without that `identity` is
-// still acceptable as the least preferred choice.
+// that the offer starts with followed by `-`, decides. Without one, `*`
+// does, and without that `identity` is still acceptable as the least
+// preferred choice.
 fn value_score(items: List(ValueItem), offer: String) -> Result(Score, Nil) {
   let matching =
     list.filter_map(items, fn(item) {

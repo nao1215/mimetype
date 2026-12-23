@@ -3,14 +3,13 @@
 //// The tables are generated from jshttp/mime-db into `internal/db`.
 
 import gleam/list
-import gleam/option.{type Option, None, Some}
 import gleam/string
 import mimetype/internal/db
 
-/// Look up the essence for an extension already passed through
-/// `normalize_extension`.
-pub fn essence_for_extension(normalized: String) -> Result(String, Nil) {
-  db.extension_to_mime_type(normalized)
+/// Look up the essence for an extension in any case, with or without
+/// leading dots and surrounding whitespace.
+pub fn essence_for_extension(extension: String) -> Result(String, Nil) {
+  extension |> normalize_extension |> db.extension_to_mime_type
 }
 
 /// Return all known extensions for an essence. `Error(Nil)` means the
@@ -44,7 +43,7 @@ fn canonical_essence(essence: String) -> String {
 /// `"  .JPG  "` → `"jpg"`. The result is the empty string when the
 /// caller passed something that contained nothing useful (`""`,
 /// `"."`, `"...."`, `"   "`, ...).
-pub fn normalize_extension(extension: String) -> String {
+fn normalize_extension(extension: String) -> String {
   extension |> string.trim |> strip_leading_dots |> string.lowercase
 }
 
@@ -63,22 +62,14 @@ fn strip_leading_dots(value: String) -> String {
 
 /// Extract the last extension component of a path / filename.
 ///
-/// Returns `None` when the path contains no usable extension —
+/// Returns `Error(Nil)` when the path contains no usable extension —
 /// hidden-but-extension-less files (`.gitignore`), bare basenames
-/// (`README`), and the empty string. Returns `Some(normalised)` when
-/// an extension is present, with `normalize_extension` already
-/// applied.
-pub fn extension_from_filename(path: String) -> Option(String) {
-  let name = basename(path)
-  case list.reverse(string.split(name, ".")) {
-    [] -> None
-    [_single] -> None
-    ["", ..] -> None
-    [extension, ..rest] ->
-      case rest {
-        [""] -> None
-        _ -> Some(normalize_extension(extension))
-      }
+/// (`README`), and the empty string. The extension has been through
+/// `normalize_extension`.
+pub fn extension_from_filename(path: String) -> Result(String, Nil) {
+  case path |> basename |> string.split(".") |> list.reverse {
+    [] | [_] | ["", ..] | [_, ""] -> Error(Nil)
+    [extension, ..] -> Ok(normalize_extension(extension))
   }
 }
 

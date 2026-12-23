@@ -33,6 +33,12 @@ pub fn utf8_two_byte_lead_range_test() {
   assert charset(<<"a":utf8, 0x80>>) == Error(Nil)
 }
 
+pub fn utf8_three_byte_lead_range_test() {
+  // U+0800 starts with E0 and U+FFFD with EF, the ends of the range.
+  assert charset(<<"a\u{0800}":utf8>>) == Ok("utf-8")
+  assert charset(<<"a\u{FFFD}":utf8>>) == Ok("utf-8")
+}
+
 pub fn utf8_four_byte_sequence_bounds_test() {
   assert charset(<<"a\u{10000}":utf8>>) == Ok("utf-8")
   assert charset(<<"a\u{10FFFF}":utf8>>) == Ok("utf-8")
@@ -298,4 +304,26 @@ pub fn escape_in_a_quoted_value_covers_one_character_test() {
   assert mimetype.parameter(parsed, "b") == Ok("c")
   let assert Ok(items) = accept.parse("text/plain;a=\"\\\\\", text/html")
   assert list.length(items) == 2
+}
+
+// ---------------------------------------------------------------------------
+// JSON
+// ---------------------------------------------------------------------------
+
+pub fn json_nesting_counts_open_containers_only_test() {
+  let siblings = fn(container) {
+    <<
+      "[":utf8,
+      bit_array.from_string(string.repeat(container <> ",", 300)):bits,
+      "1]":utf8,
+    >>
+  }
+  assert mimetype.detect(siblings("[]")) == Ok(mt("application/json"))
+  assert mimetype.detect(siblings("{}")) == Ok(mt("application/json"))
+}
+
+pub fn json_cut_inside_a_member_name_test() {
+  assert mimetype.detect(<<"{\"na":utf8>>) == Ok(mt("application/json"))
+  assert mimetype.detect(<<"{\"name\"":utf8>>) == Ok(mt("application/json"))
+  assert mimetype.detect(<<"{\"name\" 1":utf8>>) == Ok(mt("text/plain"))
 }

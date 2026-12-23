@@ -109,8 +109,10 @@ is at parity right after release), use the `workflow_dispatch` button.
   `src/mimetype/accept.gleam` holds the `Accept` header parsing and
   negotiation. The internal modules are:
   - `internal/parse.gleam` — RFC 7230 §3.2.6 / RFC 6838 wire-format
-    parsing, serialisation, and quoting. Add new parameter-handling
-    rules here.
+    parsing and serialisation. Add new parameter-handling rules here.
+  - `internal/text.gleam` — splitting, trimming and quoting of header
+    text in linear time. `text_ffi.mjs` finds the special characters on
+    the JavaScript target and has to know the same ones.
   - `internal/lookup.gleam` — extension and filename helpers,
     including the path/query/fragment normalisation that feeds
     `filename_to_mime_type`. Add new path-shape handling here.

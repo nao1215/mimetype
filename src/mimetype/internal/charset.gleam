@@ -5,7 +5,6 @@
 //// a UTF-8 scan of the first 3072 bytes.
 
 import gleam/bit_array
-import gleam/bool
 import gleam/list
 import gleam/result
 import gleam/string
@@ -123,8 +122,8 @@ fn ascii_bytes(
   limit: Int,
   acc: List(BitArray),
 ) -> List(BitArray) {
-  use <- bool.guard(when: limit <= 0, return: acc)
   case bytes {
+    _ if limit <= 0 -> acc
     <<byte, rest:bytes>> if byte < 0x80 ->
       ascii_bytes(rest, limit - 1, [<<byte>>, ..acc])
     <<_, rest:bytes>> -> ascii_bytes(rest, limit - 1, [<<0x7F>>, ..acc])

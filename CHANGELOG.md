@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- On JavaScript, the detection functions threw `RangeError` for an OLE file (the format of `.doc` and `.xls`) of more than about 2,500 bytes with no known stream name near the start. They now return the same type as on Erlang.
+- On JavaScript, `extension_to_mime_type` and `detect_with_extension` threw `RangeError` for an extension with more than about 3,000 leading dots. They now drop the dots, as on Erlang.
+- On JavaScript, detection of long JSON arrays, repeated HTML comments and long text could throw `RangeError` when the caller had already used most of the call stack. It now needs only a small, fixed amount of stack.
+
 ## [0.29.1] - 2026-12-02
 
 ### Fixed

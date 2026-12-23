@@ -2,7 +2,6 @@
 ////
 //// The tables are generated from jshttp/mime-db into `internal/db`.
 
-import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -50,10 +49,16 @@ pub fn normalize_extension(extension: String) -> String {
 }
 
 fn strip_leading_dots(value: String) -> String {
-  use <- bool.lazy_guard(when: string.starts_with(value, "."), return: fn() {
-    strip_leading_dots(string.drop_start(value, 1))
-  })
-  value
+  case value {
+    // A dot before another dot is a grapheme of its own.
+    "." <> rest ->
+      case string.starts_with(rest, ".") {
+        True -> strip_leading_dots(rest)
+        // A combining mark belongs to the dot and goes with it.
+        False -> strip_leading_dots(string.drop_start(value, 1))
+      }
+    _ -> value
+  }
 }
 
 /// Extract the last extension component of a path / filename.

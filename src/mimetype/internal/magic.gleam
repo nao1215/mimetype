@@ -3,6 +3,10 @@
 //// `signatures` is tried in order and the first match wins. Every
 //// check reads only the bytes it is given; the caller passes at most
 //// the first 3072 bytes of a file.
+////
+//// Loops that advance byte by byte call themselves in tail position. Inside
+//// a `use` or another callback the JavaScript target keeps one stack
+//// frame per step and overflows on long input.
 
 import gleam/bit_array
 import gleam/bool
@@ -310,10 +314,13 @@ fn has_bytes_at(bytes: BitArray, offset: Int, prefix: BitArray) -> Bool {
 
 // Whether `literal` starts at one of the first `within` offsets.
 fn contains(bytes: BitArray, literal: BitArray, within: Int) -> Bool {
-  use <- bool.guard(when: within <= 0, return: False)
-  use <- bool.guard(when: has_bytes_at(bytes, 0, literal), return: True)
   case bytes {
-    <<_, rest:bytes>> -> contains(rest, literal, within - 1)
+    _ if within <= 0 -> False
+    <<_, rest:bytes>> ->
+      case has_bytes_at(bytes, 0, literal) {
+        True -> True
+        False -> contains(rest, literal, within - 1)
+      }
     _ -> False
   }
 }
@@ -417,19 +424,25 @@ type Json {
   Invalid
 }
 
-// Containers nested deeper than this are not treated as JSON, which
-// keeps the recursion bounded on every target.
+// What the scan reads next.
+type Expected {
+  Value
+  // The first member of a container, or its closing byte.
+  FirstMember
+  Member
+  // `,` or the closing byte, or the end of the input after the outermost
+  // value.
+  Separator
+}
+
+// Containers nested deeper than this are not treated as JSON.
 const json_max_depth = 256
 
 fn looks_like_json(bytes: BitArray) -> Bool {
   let bytes = bytes |> charset.strip_utf8_bom |> json_skip_ws
   case bytes {
     <<"{":utf8, _:bits>> | <<"[":utf8, _:bits>> ->
-      case json_value(bytes, 0) {
-        Valid(rest) -> json_skip_ws(rest) == <<>>
-        Truncated -> True
-        Invalid -> False
-      }
+      json_scan(bytes, Value, [], 0)
     _ -> False
   }
 }
@@ -444,23 +457,48 @@ fn json_skip_ws(bytes: BitArray) -> BitArray {
   }
 }
 
-fn json_then(result: Json, next: fn(BitArray) -> Json) -> Json {
-  case result {
-    Valid(rest) -> next(rest)
-    Truncated -> Truncated
-    Invalid -> Invalid
+// `open` holds the closing byte of every open container, innermost
+// first, and `depth` is its length.
+fn json_scan(
+  bytes: BitArray,
+  expected: Expected,
+  open: List(Int),
+  depth: Int,
+) -> Bool {
+  let bytes = json_skip_ws(bytes)
+  case expected, bytes, open {
+    Value, _, _ if depth >= json_max_depth -> False
+    _, <<>>, _ -> True
+    Value, <<"{":utf8, rest:bits>>, _ ->
+      json_scan(rest, FirstMember, [0x7D, ..open], depth + 1)
+    Value, <<"[":utf8, rest:bits>>, _ ->
+      json_scan(rest, FirstMember, [0x5D, ..open], depth + 1)
+    Value, _, _ ->
+      case json_scalar(bytes) {
+        Valid(rest) -> json_scan(rest, Separator, open, depth)
+        Truncated -> True
+        Invalid -> False
+      }
+    FirstMember, <<byte, rest:bits>>, [close, ..outer]
+    | Separator, <<byte, rest:bits>>, [close, ..outer]
+      if byte == close
+    -> json_scan(rest, Separator, outer, depth - 1)
+    Separator, <<",":utf8, rest:bits>>, [_, ..] ->
+      json_scan(rest, Member, open, depth)
+    Separator, _, _ -> False
+    FirstMember, _, [0x7D, ..] | Member, _, [0x7D, ..] ->
+      case json_key(bytes) {
+        Valid(rest) -> json_scan(rest, Value, open, depth)
+        Truncated -> True
+        Invalid -> False
+      }
+    FirstMember, _, _ | Member, _, _ -> json_scan(bytes, Value, open, depth)
   }
 }
 
-fn json_value(bytes: BitArray, depth: Int) -> Json {
-  use <- bool.guard(when: depth >= json_max_depth, return: Invalid)
-  let bytes = json_skip_ws(bytes)
+// Reads a string, a number or a literal.
+fn json_scalar(bytes: BitArray) -> Json {
   case bytes {
-    <<>> -> Truncated
-    <<"{":utf8, rest:bits>> ->
-      json_container(rest, 0x7D, True, json_member(_, depth + 1))
-    <<"[":utf8, rest:bits>> ->
-      json_container(rest, 0x5D, True, json_value(_, depth + 1))
     <<"\"":utf8, rest:bits>> -> json_string(rest)
     <<"true":utf8, rest:bits>>
     | <<"false":utf8, rest:bits>>
@@ -475,39 +513,20 @@ fn json_value(bytes: BitArray, depth: Int) -> Json {
   }
 }
 
-// `close` ends the container; `member` reads one element.
-fn json_container(
-  bytes: BitArray,
-  close: Int,
-  first: Bool,
-  member: fn(BitArray) -> Json,
-) -> Json {
-  let bytes = json_skip_ws(bytes)
+// Reads the name of an object member and the `:` after it.
+fn json_key(bytes: BitArray) -> Json {
   case bytes {
-    <<>> -> Truncated
-    <<byte, rest:bits>> if first && byte == close -> Valid(rest)
-    _ -> {
-      use rest <- json_then(member(bytes))
-      case json_skip_ws(rest) {
-        <<>> -> Truncated
-        <<",":utf8, rest:bits>> -> json_container(rest, close, False, member)
-        <<byte, rest:bits>> if byte == close -> Valid(rest)
-        _ -> Invalid
+    <<"\"":utf8, rest:bits>> ->
+      case json_string(rest) {
+        Valid(rest) ->
+          case json_skip_ws(rest) {
+            <<>> -> Truncated
+            <<":":utf8, rest:bits>> -> Valid(rest)
+            _ -> Invalid
+          }
+        Truncated -> Truncated
+        Invalid -> Invalid
       }
-    }
-  }
-}
-
-fn json_member(bytes: BitArray, depth: Int) -> Json {
-  case bytes {
-    <<"\"":utf8, rest:bits>> -> {
-      use rest <- json_then(json_string(rest))
-      case json_skip_ws(rest) {
-        <<>> -> Truncated
-        <<":":utf8, rest:bits>> -> json_value(rest, depth)
-        _ -> Invalid
-      }
-    }
     _ -> Invalid
   }
 }
@@ -577,16 +596,17 @@ const html_patterns = [
 // pattern follows it.
 fn looks_like_html(bytes: BitArray) -> Bool {
   let bytes = trim_text_prefix(bytes)
-  use <- bool.lazy_guard(
-    when: has_bytes_at(bytes, 0, <<"<!--":utf8>>),
-    return: fn() { looks_like_html(skip_past(drop(bytes, 4), <<"-->":utf8>>)) },
-  )
-  list.any(html_patterns, fn(pattern) {
-    case drop_ascii_case_insensitive(bytes, pattern) {
-      Ok(rest) -> is_tag_terminator(rest)
-      Error(Nil) -> False
-    }
-  })
+  case bytes {
+    <<"<!--":utf8, rest:bits>> ->
+      looks_like_html(skip_past(rest, <<"-->":utf8>>))
+    _ ->
+      list.any(html_patterns, fn(pattern) {
+        case drop_ascii_case_insensitive(bytes, pattern) {
+          Ok(rest) -> is_tag_terminator(rest)
+          Error(Nil) -> False
+        }
+      })
+  }
 }
 
 // WHATWG MIME Sniffing: the bytes `<?xml`.

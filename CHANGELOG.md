@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.29.3] - 2026-12-24
+
 ### Fixed
 
 - `parse`, `parse_strict`, `to_string`, `accept.parse` and `accept.parse_values` got much slower and used much more memory as the input grew. On JavaScript a 100,000-character header took about two seconds and 3 GB, and a quoted value of that length could run out of memory. The time and memory now grow in step with the length on both targets.

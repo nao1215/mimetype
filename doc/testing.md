@@ -6,7 +6,7 @@
 
 `test/mimetype_test.gleam` checks parsing, extension lookup, every magic-number signature and the detection entry points with fixed inputs; `test/mimetype_accept_test.gleam` does the same for the `Accept` family of headers, including the examples of RFC 9110 section 12.5. It also checks that the first 32 bytes of a PNG, JPEG or WebP file are enough for `detect`, and how empty input is handled. `test/readme_test.gleam` runs the examples from the README and the doc comments. `test/mimetype_boundary_test.gleam` holds the boundary cases that mutation testing showed were missing. Tests use Gleam's `assert`.
 
-`test/mimetype_large_input_test.gleam` runs large and hostile inputs, such as a 100,000-byte OLE file or a long JSON array, with a fifth of the JavaScript call stack left. It fails when a loop over the input is not a direct tail call, which overflows on JavaScript only. It also times the parsers on 40,000-character headers against `string.to_graphemes`, which reads the text once, and fails when one takes more than 40 times as long.
+`test/mimetype_large_input_test.gleam` runs large and hostile inputs, such as a 100,000-byte OLE file or a long JSON array, with a fifth of the JavaScript call stack left. It fails when a loop over the input is not a direct tail call, which overflows on JavaScript only. It also times the parsers on 40,000-character headers and file names against `string.to_graphemes`, which reads the text once, and fails when one takes more than 40 times as long.
 
 ## Public API
 

@@ -401,3 +401,37 @@ pub fn every_whitespace_character_is_trimmed_test() {
     == mimetype.extension_to_mime_type("png")
   assert mimetype.extension_to_mime_type("p" <> space <> "ng") == Error(Nil)
 }
+
+// In a path the separators count whatever follows them, and a mark after
+// the last dot makes the extension an unknown one, like any other junk.
+pub fn path_separator_with_a_combining_mark_test() {
+  let png = mimetype.extension_to_mime_type("png")
+  use mark <- list.each(["\u{0301}", "\u{200D}", "\u{0903}", "\u{0001}"])
+  use name <- list.each([
+    "x." <> mark <> "png",
+    "x.." <> mark <> "png",
+    "x.." <> mark <> " png",
+    "x.png" <> mark,
+    "x#" <> mark <> ".png",
+    "x?" <> mark <> ".png",
+    "a.png/" <> mark <> "x",
+    "a.png\\" <> mark <> "x",
+    "a/" <> mark <> "png",
+  ])
+  assert mimetype.filename_to_mime_type(name) == Error(Nil)
+  assert mimetype.filename_to_mime_type("a/" <> mark <> "x.png") == png
+  assert mimetype.filename_to_mime_type("a\\" <> mark <> "x.png") == png
+  assert mimetype.filename_to_mime_type("x." <> mark <> ".png") == png
+  assert mimetype.filename_to_mime_type("x. png ") == png
+}
+
+pub fn only_the_name_and_the_extension_of_a_path_count_test() {
+  let png = mimetype.extension_to_mime_type("png")
+  assert mimetype.filename_to_mime_type("a.b/c\\d.e.png") == png
+  assert mimetype.filename_to_mime_type("a.b\\c/d.e.png") == png
+  assert mimetype.filename_to_mime_type("x.png?y.gif#z?w.gif") == png
+  assert mimetype.filename_to_mime_type("x.png#y.gif?z/w.gif#") == png
+  assert mimetype.filename_to_mime_type("a..png") == png
+  use name <- list.each(["", ".", "..", ".png", "a/.png", "a.png/", "a.png."])
+  assert mimetype.filename_to_mime_type(name) == Error(Nil)
+}

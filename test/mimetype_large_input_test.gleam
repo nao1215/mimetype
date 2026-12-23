@@ -208,3 +208,10 @@ pub fn long_accept_lists_parse_in_linear_time_test() {
     accept.parse_values,
   )
 }
+
+pub fn long_file_names_are_read_in_linear_time_test() {
+  let spaces = "p" <> string.repeat(" ", 40_000) <> "ng"
+  assert is_linear(spaces, mimetype.extension_to_mime_type)
+  assert is_linear("x." <> spaces, mimetype.filename_to_mime_type)
+  assert is_linear("x." <> spaces <> " ", mimetype.filename_to_mime_type)
+}

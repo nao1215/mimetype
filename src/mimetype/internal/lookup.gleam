@@ -3,6 +3,7 @@
 //// The tables are generated from jshttp/mime-db into `internal/db`.
 
 import gleam/list
+import gleam/result
 import gleam/string
 import mimetype/internal/db
 
@@ -44,7 +45,40 @@ fn canonical_essence(essence: String) -> String {
 /// caller passed something that contained nothing useful (`""`,
 /// `"."`, `"...."`, `"   "`, ...).
 fn normalize_extension(extension: String) -> String {
-  extension |> string.trim |> strip_leading_dots |> string.lowercase
+  extension |> trim |> strip_leading_dots |> string.lowercase
+}
+
+// `string.trim` in linear time. On the JavaScript target that function
+// reads a run of spaces inside the text again for every space in it.
+fn trim(value: String) -> String {
+  let has_whitespace_around =
+    list.any(whitespace, fn(character) {
+      string.starts_with(value, character) || string.ends_with(value, character)
+    })
+  case has_whitespace_around {
+    True ->
+      string.to_utf_codepoints(value)
+      |> list.drop_while(is_whitespace)
+      |> list.reverse
+      |> list.drop_while(is_whitespace)
+      |> list.reverse
+      |> string.from_utf_codepoints
+    False -> value
+  }
+}
+
+// The characters that `string.trim` removes (Unicode Pattern_White_Space).
+const whitespace = [
+  " ", "\t", "\n", "\u{000B}", "\f", "\r", "\u{0085}", "\u{200E}", "\u{200F}",
+  "\u{2028}", "\u{2029}",
+]
+
+fn is_whitespace(codepoint: UtfCodepoint) -> Bool {
+  case string.utf_codepoint_to_int(codepoint) {
+    0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D -> True
+    0x85 | 0x200E | 0x200F | 0x2028 | 0x2029 -> True
+    _ -> False
+  }
 }
 
 fn strip_leading_dots(value: String) -> String {
@@ -67,25 +101,50 @@ fn strip_leading_dots(value: String) -> String {
 /// (`README`), and the empty string. The extension has been through
 /// `normalize_extension`.
 pub fn extension_from_filename(path: String) -> Result(String, Nil) {
-  case path |> basename |> string.split(".") |> list.reverse {
+  let name = basename(path)
+  case split(name, on: ".") |> list.reverse {
     [] | [_] | ["", ..] | [_, ""] -> Error(Nil)
     [extension, ..] -> Ok(normalize_extension(extension))
   }
 }
 
 fn basename(path: String) -> String {
-  let without_fragment = split_head(path, on: "#")
-  let without_query = split_head(without_fragment, on: "?")
-  let normalized = string.replace(without_query, "\\", "/")
-  case list.reverse(string.split(normalized, "/")) {
-    [name, ..] -> name
-    [] -> normalized
+  path
+  |> pick(list.first, on: "#")
+  |> pick(list.first, on: "?")
+  |> pick(list.last, on: "/")
+  |> pick(list.last, on: "\\")
+}
+
+fn pick(
+  value: String,
+  part: fn(List(String)) -> Result(String, Nil),
+  on separator: String,
+) -> String {
+  case split(value, on: separator) {
+    [_] -> value
+    parts -> part(parts) |> result.unwrap(value)
   }
 }
 
-fn split_head(value: String, on marker: String) -> String {
-  case string.split_once(value, on: marker) {
-    Ok(#(head, _)) -> head
-    Error(Nil) -> value
+/// Splits at every `separator`, also at one that a combining mark follows.
+/// `string.split` keeps those together on the Erlang target only.
+fn split(value: String, on separator: String) -> List(String) {
+  split_with(value, separator, [Global])
+}
+
+type SplitOption {
+  Global
+}
+
+@external(erlang, "binary", "split")
+fn split_with(
+  value: String,
+  separator: String,
+  _options: List(SplitOption),
+) -> List(String) {
+  case string.contains(value, separator) {
+    True -> string.split(value, on: separator)
+    False -> [value]
   }
 }

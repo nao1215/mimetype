@@ -39,18 +39,18 @@
 
 ## Mutation testing
 
-`gleam run -m metamon/mutation` (metamon 0.16.0) mutates every module under `src/`: `==` and `!=` swapped, `<` and `<=`, `>` and `>=` moved across the boundary, `&&` and `||` swapped, `!` dropped, `True` and `False` swapped, and the arithmetic operators swapped, and runs `gleam test` on the Erlang target for each mutant. The MIME database tables live in the FFI files, so no module is excluded. `.github/workflows/mutation.yml` mutates the modules a pull request changes and fails on a survivor that `doc/mutation/baseline.json` does not list; the weekly run mutates every module. `just mutation` runs it locally and `just mutation-record` records the baseline. The score is (killed + timed out) / (killed + timed out + lived). The first run (2026-11-27) scored 98.2% with 5 survivors; a test for the escape in quoted values (`test/mimetype_boundary_test.gleam`) killed one of them, which raised the score to 98.5%. The other 4 are equivalent mutants and stay in the baseline: `is_a` in `internal/predicates` guards against an empty essence (2), which no `MimeType` has; the JSON sniffer passes `first: True` for a number that starts with a digit (1), and the digit is always read before the flag matters; and the ASCII case folding of the HTML patterns accepts `Z` (1), which no pattern contains in lower case.
+`gleam run -m metamon/mutation` (metamon 0.23.0) mutates every module under `src/`: `==` and `!=` swapped, `<` and `<=`, `>` and `>=` moved across the boundary, `&&` and `||` swapped, `!` dropped, `True` and `False` swapped, and the arithmetic operators swapped, and runs `gleam test` on the Erlang target for each mutant. The MIME database tables live in the FFI files, so no module is excluded. `.github/workflows/mutation.yml` mutates the modules a pull request changes and fails on a survivor that `doc/mutation/baseline.json` does not list; the weekly run mutates every module. `just mutation` runs it locally and `just mutation-record` records the baseline. The score is (killed + timed out) / (killed + timed out + lived). The first run (2026-11-27) scored 98.2% with 5 survivors; a test for the escape in quoted values (`test/mimetype_boundary_test.gleam`) killed one of them, which raised the score to 98.5%. Two more were in checks for an empty essence, which no `MimeType` has; removing those checks brought it to 99.3%. The 2 left are equivalent mutants and stay in the baseline: the JSON sniffer passes `first: True` for a number that starts with a digit (1), and the digit is always read before the flag matters; and the ASCII case folding of the HTML patterns accepts `Z` (1), which no pattern contains in lower case.
 
 <!-- mutation:start -->
 | Module | Killed | Lived | Timed out | Score |
 |---|---:|---:|---:|---:|
-| `mimetype` | 7 | 0 | 0 | 100.0% |
-| `mimetype/accept` | 22 | 0 | 0 | 100.0% |
+| `mimetype` | 6 | 0 | 0 | 100.0% |
+| `mimetype/accept` | 21 | 0 | 0 | 100.0% |
 | `mimetype/internal/accept` | 10 | 0 | 0 | 100.0% |
 | `mimetype/internal/charset` | 69 | 0 | 0 | 100.0% |
 | `mimetype/internal/hierarchy` | 1 | 0 | 0 | 100.0% |
 | `mimetype/internal/magic` | 99 | 2 | 0 | 98.0% |
 | `mimetype/internal/parse` | 43 | 0 | 0 | 100.0% |
-| `mimetype/internal/predicates` | 20 | 2 | 0 | 90.9% |
-| all | 271 | 4 | 0 | 98.5% |
+| `mimetype/internal/predicates` | 17 | 0 | 0 | 100.0% |
+| all | 266 | 2 | 0 | 99.3% |
 <!-- mutation:end -->

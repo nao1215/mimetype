@@ -9,7 +9,6 @@
 import gleam/bit_array
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import mimetype/internal/charset as charset_internal
@@ -297,8 +296,6 @@ pub fn ancestors(mime: MimeType) -> List(MimeType) {
 /// ```
 ///
 pub fn extension_to_mime_type(extension: String) -> Result(MimeType, Nil) {
-  let extension = lookup_internal.normalize_extension(extension)
-  use <- bool.guard(when: extension == "", return: Error(Nil))
   lookup_internal.essence_for_extension(extension) |> result.map(from_table)
 }
 
@@ -322,10 +319,8 @@ pub fn extension_to_mime_type(extension: String) -> Result(MimeType, Nil) {
 /// ```
 ///
 pub fn filename_to_mime_type(path: String) -> Result(MimeType, Nil) {
-  case lookup_internal.extension_from_filename(path) {
-    Some(extension) -> extension_to_mime_type(extension)
-    None -> Error(Nil)
-  }
+  lookup_internal.extension_from_filename(path)
+  |> result.try(extension_to_mime_type)
 }
 
 /// Returns the known extensions for a MIME type, without dots. The

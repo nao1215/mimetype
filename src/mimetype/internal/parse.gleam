@@ -10,12 +10,11 @@
 ////     the parsed parameter list.
 ////   - `serialise` — the symmetric inverse of `parse_string`. Quotes
 ////     parameter values that aren't a valid RFC 7230 token.
-////   - `is_token` — public RFC 7230 §3.2.6 token predicate, used by
-////     `internal/parameters` and the future quoted-key path.
+////   - `is_token` — RFC 7230 §3.2.6 token predicate, also used for the
+////     type of a `type/*` range in `mimetype/accept`.
 
 import gleam/bool
 import gleam/list
-import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
@@ -86,10 +85,8 @@ fn parse_string_with(
         when: !valid_essence(essence_value),
         return: Error(InvalidEssence(input)),
       )
-      case parse_parameters(rest, strict) {
-        Ok(parameters) -> Ok(#(essence_value, parameters))
-        Error(e) -> Error(e)
-      }
+      parse_parameters(rest, strict)
+      |> result.map(fn(parameters) { #(essence_value, parameters) })
     }
   }
 }
@@ -110,9 +107,8 @@ pub fn serialise(
     _ -> {
       let serialised_parameters =
         parameters
-        |> list.map(fn(p) {
-          let #(k, v) = p
-          k <> "=" <> quote_value(v)
+        |> list.map(fn(parameter) {
+          parameter.0 <> "=" <> quote_value(parameter.1)
         })
         |> string.join("; ")
       essence <> "; " <> serialised_parameters
@@ -124,10 +120,12 @@ pub fn serialise(
 /// `1*tchar`, where `tchar` is a printable ASCII character that is
 /// neither whitespace, a control character, nor an HTTP separator
 /// (`(` `)` `<` `>` `@` `,` `;` `:` `\` `"` `/` `[` `]` `?` `=` `{` `}`).
-pub fn is_token(s: String) -> Bool {
-  use <- bool.guard(when: s == "", return: False)
-  string.to_utf_codepoints(s)
-  |> list.all(fn(cp) { is_tchar(string.utf_codepoint_to_int(cp)) })
+pub fn is_token(value: String) -> Bool {
+  use <- bool.guard(when: value == "", return: False)
+  string.to_utf_codepoints(value)
+  |> list.all(fn(codepoint) {
+    is_token_character(string.utf_codepoint_to_int(codepoint))
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -138,8 +136,8 @@ pub fn is_token(s: String) -> Bool {
 /// separators that sit inside a quoted-string attached to the
 /// surrounding value. A backslash inside a quoted-string escapes the
 /// next grapheme, so `\"` does not end the string.
-pub fn split_unquoted(s: String, on separator: String) -> List(String) {
-  split_unquoted_loop(s, separator, "", [], False, False)
+pub fn split_unquoted(value: String, on separator: String) -> List(String) {
+  split_unquoted_loop(value, separator, "", [], False, False)
   |> list.reverse
 }
 
@@ -153,18 +151,18 @@ fn split_unquoted_loop(
 ) -> List(String) {
   case string.pop_grapheme(remaining) {
     Error(Nil) -> [current, ..acc]
-    Ok(#(g, rest)) -> {
-      let #(current, acc, in_quote, escape) = case escape, g, in_quote {
-        True, _, _ -> #(current <> g, acc, in_quote, False)
-        False, "\\", True -> #(current <> g, acc, in_quote, True)
-        False, "\"", _ -> #(current <> g, acc, !in_quote, False)
-        False, _, False if g == separator -> #(
+    Ok(#(grapheme, rest)) -> {
+      let #(current, acc, in_quote, escape) = case escape, grapheme, in_quote {
+        True, _, _ -> #(current <> grapheme, acc, in_quote, False)
+        False, "\\", True -> #(current <> grapheme, acc, in_quote, True)
+        False, "\"", _ -> #(current <> grapheme, acc, !in_quote, False)
+        False, _, False if grapheme == separator -> #(
           "",
           [current, ..acc],
           False,
           False,
         )
-        False, _, _ -> #(current <> g, acc, in_quote, False)
+        False, _, _ -> #(current <> grapheme, acc, in_quote, False)
       }
       split_unquoted_loop(rest, separator, current, acc, in_quote, escape)
     }
@@ -173,18 +171,18 @@ fn split_unquoted_loop(
 
 fn valid_essence(essence: String) -> Bool {
   case string.split_once(essence, on: "/") {
-    Ok(#(t, sub)) -> is_token(t) && is_token(sub)
+    Ok(#(type_, subtype)) -> is_token(type_) && is_token(subtype)
     Error(Nil) -> False
   }
 }
 
-fn is_tchar(cp: Int) -> Bool {
-  case cp {
+fn is_token_character(codepoint: Int) -> Bool {
+  case codepoint {
     // ALPHA
-    cp if cp >= 65 && cp <= 90 -> True
-    cp if cp >= 97 && cp <= 122 -> True
+    codepoint if codepoint >= 65 && codepoint <= 90 -> True
+    codepoint if codepoint >= 97 && codepoint <= 122 -> True
     // DIGIT
-    cp if cp >= 48 && cp <= 57 -> True
+    codepoint if codepoint >= 48 && codepoint <= 57 -> True
     // ! # $ % & ' * + - .
     33 | 35 | 36 | 37 | 38 | 39 | 42 | 43 | 45 | 46 -> True
     // ^ _ ` | ~
@@ -198,8 +196,8 @@ fn parse_parameters(
   strict: Bool,
 ) -> Result(List(#(String, String)), ParseFailure) {
   segments
-  |> list.try_fold([], fn(acc, seg) {
-    parse_parameter_segment(acc, seg, strict)
+  |> list.try_fold([], fn(acc, segment) {
+    parse_parameter_segment(acc, segment, strict)
   })
   |> result.map(list.reverse)
 }
@@ -212,13 +210,13 @@ fn parse_parameters(
 // control bytes inside a value abort in both modes, naming the parameter.
 fn parse_parameter_segment(
   acc: List(#(String, String)),
-  seg: String,
+  segment: String,
   strict: Bool,
 ) -> Result(List(#(String, String)), ParseFailure) {
-  case string.split_once(seg, on: "=") {
+  case string.split_once(segment, on: "=") {
     Error(Nil) ->
       case strict {
-        True -> Error(MalformedParameter(segment: string.trim(seg)))
+        True -> Error(MalformedParameter(segment: string.trim(segment)))
         False -> Ok(acc)
       }
     Ok(#(name, value)) -> {
@@ -226,7 +224,7 @@ fn parse_parameter_segment(
       let normalized_name = string.lowercase(trimmed_name)
       let normalized_value = value |> string.trim |> unquote_value
       use <- bool.guard(when: normalized_name == "", return: case strict {
-        True -> Error(MalformedParameter(segment: string.trim(seg)))
+        True -> Error(MalformedParameter(segment: string.trim(segment)))
         False -> Ok(acc)
       })
       // RFC 9110 §5.6.6 / RFC 7230 §3.2.6: parameter-name = token.
@@ -241,39 +239,31 @@ fn parse_parameter_segment(
         return: Error(InvalidParameterName(name: trimmed_name)),
       )
       case forbidden_control_byte(normalized_value) {
-        Some(byte) ->
+        Ok(byte) ->
           Error(InvalidParameterValue(parameter: normalized_name, byte: byte))
-        None -> Ok([#(normalized_name, normalized_value), ..acc])
+        Error(Nil) -> Ok([#(normalized_name, normalized_value), ..acc])
       }
     }
   }
 }
 
-/// Return `Some(byte)` for the first ASCII control byte in `s` that is
-/// invalid in a parameter value, or `None` if every byte is allowed.
+/// The first ASCII control byte in `value` that is invalid in a parameter
+/// value, or `Error(Nil)` if every byte is allowed.
 /// Allowed: HTAB (0x09) and every byte at or above 0x20 except DEL
 /// (0x7F). Rejected: 0x00-0x08, 0x0A-0x1F, 0x7F.
-fn forbidden_control_byte(s: String) -> Option(Int) {
-  string.to_utf_codepoints(s)
-  |> list.fold(None, fn(found, cp) {
-    case found {
-      Some(_) -> found
-      None -> {
-        let codepoint = string.utf_codepoint_to_int(cp)
-        case is_forbidden_control(codepoint) {
-          True -> Some(codepoint)
-          False -> None
-        }
-      }
-    }
+fn forbidden_control_byte(value: String) -> Result(Int, Nil) {
+  string.to_utf_codepoints(value)
+  |> list.find(fn(codepoint) {
+    is_forbidden_control(string.utf_codepoint_to_int(codepoint))
   })
+  |> result.map(string.utf_codepoint_to_int)
 }
 
 fn is_forbidden_control(codepoint: Int) -> Bool {
   case codepoint {
     9 -> False
     127 -> True
-    cp if cp < 32 -> True
+    _ if codepoint < 32 -> True
     _ -> False
   }
 }

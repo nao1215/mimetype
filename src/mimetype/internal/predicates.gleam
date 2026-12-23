@@ -47,40 +47,31 @@ pub fn is_video_essence(essence: String) -> Bool {
   string.starts_with(essence, "video/")
 }
 
-/// Reflexive + transitive subtype check on the static hierarchy.
+/// Whether `mime` is `parent` or has it among its ancestors.
 ///
-/// Empty inputs are not equal even to themselves; the facade is
-/// responsible for the empty-essence guard before forwarding here.
-///
-/// Also recognises the RFC 6839 §3.1 structured-syntax suffix
-/// hierarchy: a `*+xml` type is treated as a child of
-/// `application/xml`, a `*+json` type as a child of
-/// `application/json`, and so on. The static-hierarchy table wins
-/// when both apply.
+/// Also recognises the RFC 6839 §3.1 structured-syntax suffixes: a
+/// `*+xml` type is a child of `application/xml`, a `*+json` type a
+/// child of `application/json`, and so on. The static-hierarchy table
+/// wins when both apply.
 pub fn is_a(mime: String, parent: String) -> Bool {
-  use <- bool.guard(when: mime == "", return: False)
-  use <- bool.guard(when: parent == "", return: False)
-  is_a_loop(mime, parent)
+  case mime {
+    _ if mime == parent -> True
+    _ ->
+      case effective_parent(mime) {
+        Ok(next) -> is_a(next, parent)
+        Error(Nil) -> False
+      }
+  }
 }
 
 /// Return the chain of ancestor essences for `mime`, from immediate
-/// parent up to the root. Excludes `mime` itself; empty input or
-/// roots return `[]`.
+/// parent up to the root. Excludes `mime` itself; roots return `[]`.
 ///
 /// Walks both the static hierarchy table and the RFC 6839 §3.1
 /// structured-syntax suffix mapping, so e.g. `application/xhtml+xml`
 /// returns `["application/xml"]`.
 pub fn ancestors(mime: String) -> List(String) {
-  use <- bool.guard(when: mime == "", return: [])
   ancestors_loop(mime, [])
-}
-
-fn is_a_loop(mime: String, parent: String) -> Bool {
-  use <- bool.lazy_guard(when: mime == parent, return: fn() { True })
-  case effective_parent(mime) {
-    Ok(next) -> is_a_loop(next, parent)
-    Error(Nil) -> False
-  }
 }
 
 fn ancestors_loop(mime: String, acc: List(String)) -> List(String) {
@@ -92,8 +83,7 @@ fn ancestors_loop(mime: String, acc: List(String)) -> List(String) {
 
 /// Resolve the immediate parent of `mime` by consulting the static
 /// hierarchy table first, then the RFC 6839 structured-syntax suffix
-/// mapping. The explicit table wins on collisions so callers that
-/// added a custom parent for a `+suffix` type still see it.
+/// mapping.
 fn effective_parent(mime: String) -> Result(String, Nil) {
   case hierarchy.parent_of(mime) {
     Ok(parent) -> Ok(parent)

@@ -388,6 +388,30 @@ pub fn header_separator_after_a_prepended_mark_test() {
     == Ok([accept.ValueItem("a" <> mark, 0.5)])
 }
 
+// The characters before a separator or a quote decide only when they join
+// it, however many there are.
+pub fn wide_characters_around_a_separator_test() {
+  let prepended = [
+    "\u{0600}\u{0600}", "日本\u{0600}", "\u{110BD}", "é\u{110BD}\u{0600}",
+  ]
+  list.each(prepended, fn(text) {
+    assert accept.parse_values(text <> ";q=0.5")
+      == Ok([accept.ValueItem(text, 0.5)])
+    assert mimetype.parse("a/b;x=" <> text <> ";y=2")
+      == mimetype.parse("a/b;x=\"" <> text <> ";y=2\"")
+  })
+  list.each(["日", "日本", "é", "\u{1F600}", "e\u{0301}", "日\u{0301}"], fn(text) {
+    assert mimetype.parse("a/b;x=" <> text <> ";y=\"" <> text <> "\"")
+      == mimetype.parse("a/b; x=\"" <> text <> "\" ; y=" <> text)
+    assert mimetype.to_string(mt("a/b;x=\"" <> text <> "\\\"\""))
+      == "a/b; x=\"" <> text <> "\\\"\""
+  })
+  list.each(["\u{0301}\u{0302}", "\u{0301}\u{1F3FB}"], fn(marks) {
+    assert mimetype.parse("a/b;x=1;" <> marks <> "y=2")
+      == mimetype.parse("a/b;x=\"1;" <> marks <> "y=2\"")
+  })
+}
+
 pub fn quote_with_a_combining_mark_test() {
   use mark <- list.each(["\u{0300}", "\u{0301}", "\u{200D}"])
   let header = "a/b; x=\"1\"" <> mark <> ";\\\"2\""

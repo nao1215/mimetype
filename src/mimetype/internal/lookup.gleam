@@ -6,6 +6,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import mimetype/internal/db
+import mimetype/internal/text
 
 /// Look up the essence for an extension in any case, with or without
 /// leading dots and surrounding whitespace.
@@ -45,40 +46,7 @@ fn canonical_essence(essence: String) -> String {
 /// caller passed something that contained nothing useful (`""`,
 /// `"."`, `"...."`, `"   "`, ...).
 fn normalize_extension(extension: String) -> String {
-  extension |> trim |> strip_leading_dots |> string.lowercase
-}
-
-// `string.trim` in linear time. On the JavaScript target that function
-// reads a run of spaces inside the text again for every space in it.
-fn trim(value: String) -> String {
-  let has_whitespace_around =
-    list.any(whitespace, fn(character) {
-      string.starts_with(value, character) || string.ends_with(value, character)
-    })
-  case has_whitespace_around {
-    True ->
-      string.to_utf_codepoints(value)
-      |> list.drop_while(is_whitespace)
-      |> list.reverse
-      |> list.drop_while(is_whitespace)
-      |> list.reverse
-      |> string.from_utf_codepoints
-    False -> value
-  }
-}
-
-// The characters that `string.trim` removes (Unicode Pattern_White_Space).
-const whitespace = [
-  " ", "\t", "\n", "\u{000B}", "\f", "\r", "\u{0085}", "\u{200E}", "\u{200F}",
-  "\u{2028}", "\u{2029}",
-]
-
-fn is_whitespace(codepoint: UtfCodepoint) -> Bool {
-  case string.utf_codepoint_to_int(codepoint) {
-    0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D -> True
-    0x85 | 0x200E | 0x200F | 0x2028 | 0x2029 -> True
-    _ -> False
-  }
+  extension |> text.trim |> strip_leading_dots |> string.lowercase
 }
 
 fn strip_leading_dots(value: String) -> String {

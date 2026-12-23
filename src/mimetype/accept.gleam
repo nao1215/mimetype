@@ -26,6 +26,7 @@ import gleam/string
 import mimetype.{type MimeType}
 import mimetype/internal/accept as accept_internal
 import mimetype/internal/parse as parse_internal
+import mimetype/internal/text
 
 /// The media range of one `Accept` entry.
 pub type MediaRange {
@@ -98,26 +99,24 @@ pub fn parse(header: String) -> Result(List(AcceptItem), AcceptError) {
   |> list.try_map(parse_entry)
 }
 
-// The non-empty entries of a list header, as graphemes.
-fn header_entries(header: String) -> List(List(String)) {
+fn header_entries(header: String) -> List(String) {
   use <- bool.guard(when: header == "", return: [])
-  string.to_graphemes(header)
-  |> parse_internal.split_unquoted(on: ",")
-  |> list.filter(fn(entry) { entry != [] })
+  text.split_unquoted(header, on: ",")
+  |> list.filter(fn(entry) { entry != "" })
 }
 
-fn parse_entry(entry: List(String)) -> Result(AcceptItem, AcceptError) {
-  let #(range, segments) = case parse_internal.split_unquoted(entry, on: ";") {
+fn parse_entry(entry: String) -> Result(AcceptItem, AcceptError) {
+  let #(range, segments) = case text.split_unquoted(entry, on: ";") {
     [range, ..segments] -> #(range, segments)
     [] -> #(entry, [])
   }
   use #(parameters, quality) <- result.try(
     accept_internal.split_weight(segments)
-    |> result.replace_error(InvalidQValue(raw: string.concat(entry))),
+    |> result.replace_error(InvalidQValue(raw: entry)),
   )
   use range <- result.try(
-    parse_media_range(string.concat(range), list.map(parameters, string.concat))
-    |> result.replace_error(InvalidMediaRange(raw: string.concat(entry))),
+    parse_media_range(range, parameters)
+    |> result.replace_error(InvalidMediaRange(raw: entry)),
   )
   Ok(AcceptItem(range:, quality:))
 }
@@ -130,7 +129,7 @@ fn parse_media_range(
     Ok(#("*", "*")) -> Ok(AnyType)
     Ok(#("*", _)) -> Error(Nil)
     Ok(#(type_, "*")) ->
-      case parse_internal.is_token(type_) {
+      case text.is_token(type_) {
         True -> Ok(TypeWildcard(type_:))
         False -> Error(Nil)
       }
@@ -318,7 +317,7 @@ pub fn parse_values(header: String) -> Result(List(ValueItem), AcceptError) {
   |> list.try_map(fn(entry) {
     accept_internal.parse_value(entry)
     |> result.map(fn(pair) { ValueItem(value: pair.0, quality: pair.1) })
-    |> result.replace_error(InvalidQValue(raw: string.concat(entry)))
+    |> result.replace_error(InvalidQValue(raw: entry))
   })
 }
 

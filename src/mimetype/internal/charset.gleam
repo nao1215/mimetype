@@ -204,14 +204,14 @@ fn is_incomplete_sequence(bytes: BitArray) -> Bool {
 /// E0, ED, F0 and F4 reject overlong forms, UTF-16 surrogates
 /// (U+D800-U+DFFF) and code points above U+10FFFF.
 fn second_byte_ok(lead: Int, second: Int) -> Bool {
-  let #(lo, hi) = case lead {
+  let #(low, high) = case lead {
     0xE0 -> #(0xA0, 0xBF)
     0xED -> #(0x80, 0x9F)
     0xF0 -> #(0x90, 0xBF)
     0xF4 -> #(0x80, 0x8F)
     _ -> #(0x80, 0xBF)
   }
-  second >= lo && second <= hi
+  second >= low && second <= high
 }
 
 /// Whether `bytes` holds a binary data byte as WHATWG MIME Sniffing

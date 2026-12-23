@@ -232,6 +232,18 @@ pub fn zip_walk_stops_at_an_empty_name_test() {
   assert detected(<<empty:bits, manifest:bits>>) == Ok("application/zip")
 }
 
+// A byte order mark is part of the name.
+pub fn zip_entry_name_with_a_byte_order_mark_test() {
+  let types = zip_entry("[Content_Types].xml", <<>>, <<>>)
+  let word = fn(name) { zip_entry(name, <<>>, <<>>) }
+  assert detected(<<types:bits, word("word/a"):bits>>)
+    == Ok(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+  assert detected(<<types:bits, word("\u{FEFF}word/a"):bits>>)
+    == Ok("application/zip")
+}
+
 // A value nested more than 256 levels deep is not JSON.
 pub fn json_depth_limit_test() {
   let open = fn(count) { bit_array.from_string(string.repeat("[", count)) }

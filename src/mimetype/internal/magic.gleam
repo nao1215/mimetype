@@ -400,11 +400,21 @@ fn zip_entry_names(
             bytes,
             offset + 30 + name_size + extra_size + size,
             budget - 1,
-            [bit_array.to_string(name) |> result.unwrap(""), ..names],
+            [zip_entry_name(name), ..names],
           )
         Error(Nil) -> names
       }
     _ -> names
+  }
+}
+
+// A name that is not UTF-8 counts as empty, and so does one with a byte
+// order mark, which no wanted prefix starts with: `bit_array.to_string`
+// drops the mark on the JavaScript target.
+fn zip_entry_name(name: BitArray) -> String {
+  case name {
+    <<0xEF, 0xBB, 0xBF, _:bits>> -> ""
+    _ -> bit_array.to_string(name) |> result.unwrap("")
   }
 }
 

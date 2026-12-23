@@ -109,6 +109,7 @@ fn split_once_loop(
 }
 
 /// `string.trim`, except that a space with a combining mark stays.
+@external(javascript, "./text_ffi.mjs", "trim")
 pub fn trim(text: String) -> String {
   trim_range(text, 0, size_of(text))
 }

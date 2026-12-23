@@ -366,6 +366,8 @@ pub fn header_separator_with_a_combining_mark_test() {
       accept.ValueItem("a", 0.5),
       accept.ValueItem("b;" <> mark <> "q=0.5", 1.0),
     ])
+  assert accept.parse_values("a;" <> " " <> mark)
+    == Ok([accept.ValueItem("a", 1.0)])
   assert accept.parse_values(" " <> mark)
     == Ok([accept.ValueItem(" " <> mark, 1.0)])
   assert accept.parse("a/b;q=" <> mark <> "0.5")

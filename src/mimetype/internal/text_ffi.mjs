@@ -91,6 +91,17 @@ function is_grapheme(text) {
   return string_length(text) === 1;
 }
 
+export function trim(text) {
+  let end = text.length;
+  while (end > 0 && space_before(text, end)) end--;
+  let start = 0;
+  while (start < end && space_before(text, start + 1)) {
+    if (joined_end(text, start + 1) > start + 1 && text[start] === " ") break;
+    start++;
+  }
+  return text.slice(start, end);
+}
+
 // The size of the whitespace character that ends at `end`, or 0.
 export function space_before(text, end) {
   switch (text.charCodeAt(end - 1)) {

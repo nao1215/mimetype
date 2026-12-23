@@ -44,13 +44,14 @@
 <!-- mutation:start -->
 | Module | Killed | Lived | Timed out | Score |
 |---|---:|---:|---:|---:|
-| `mimetype` | 6 | 0 | 0 | 100.0% |
-| `mimetype/accept` | 21 | 0 | 0 | 100.0% |
+| `mimetype` | 8 | 0 | 0 | 100.0% |
+| `mimetype/accept` | 22 | 0 | 0 | 100.0% |
 | `mimetype/internal/accept` | 10 | 0 | 0 | 100.0% |
 | `mimetype/internal/charset` | 69 | 0 | 0 | 100.0% |
 | `mimetype/internal/hierarchy` | 1 | 0 | 0 | 100.0% |
+| `mimetype/internal/lookup` | 4 | 0 | 0 | 100.0% |
 | `mimetype/internal/magic` | 99 | 2 | 0 | 98.0% |
-| `mimetype/internal/parse` | 43 | 0 | 0 | 100.0% |
+| `mimetype/internal/parse` | 38 | 0 | 0 | 100.0% |
 | `mimetype/internal/predicates` | 17 | 0 | 0 | 100.0% |
-| all | 266 | 2 | 0 | 99.3% |
+| all | 268 | 2 | 0 | 99.3% |
 <!-- mutation:end -->

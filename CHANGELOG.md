@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-23
+
 ### Fixed
 
 - On JavaScript, the detection functions threw `RangeError` for an OLE file (the format of `.doc` and `.xls`) of more than about 2,500 bytes with no known stream name near the start. They now return the same type as on Erlang.

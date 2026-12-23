@@ -2,7 +2,9 @@
 ////
 //// The tables are generated from jshttp/mime-db into `internal/db`.
 
+import gleam/int
 import gleam/list
+import gleam/order
 import gleam/result
 import gleam/string
 import mimetype/internal/db
@@ -44,9 +46,15 @@ fn canonical_essence(essence: String) -> String {
 ///
 /// `"  .JPG  "` → `"jpg"`. The result is the empty string when the
 /// caller passed something that contained nothing useful (`""`,
-/// `"."`, `"...."`, `"   "`, ...).
+/// `"."`, `"...."`, `"   "`, ...), and also for a text that is too long to
+/// be a known extension.
 fn normalize_extension(extension: String) -> String {
-  extension |> text.trim |> strip_leading_dots |> string.lowercase
+  let extension = extension |> text.trim |> strip_leading_dots
+  // The longest extension in the table has 24 characters.
+  case int.compare(text.size_of(extension), 256) {
+    order.Gt -> ""
+    order.Eq | order.Lt -> string.lowercase(extension)
+  }
 }
 
 fn strip_leading_dots(value: String) -> String {

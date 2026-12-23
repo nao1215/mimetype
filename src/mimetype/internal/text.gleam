@@ -128,12 +128,24 @@ fn trim_end(text: String, start: Int, end: Int) -> Int {
 }
 
 fn trim_start(text: String, start: Int, end: Int) -> Int {
-  case find(text, start) {
-    #(at, next, character) if at == start && start != end ->
+  case part(text, start, end) {
+    " " <> _
+    | "\t" <> _
+    | "\n" <> _
+    | "\u{000B}" <> _
+    | "\f" <> _
+    | "\r" <> _
+    | "\u{0085}" <> _
+    | "\u{200E}" <> _
+    | "\u{200F}" <> _
+    | "\u{2028}" <> _
+    | "\u{2029}" <> _ -> {
+      let #(_, next, character) = find(text, start)
       case is_whitespace(character) {
         True -> trim_start(text, next, end)
         False -> start
       }
+    }
     _ -> start
   }
 }
@@ -357,8 +369,10 @@ fn size_if_whitespace(text: String, end: Int, size: Int) -> Int {
   }
 }
 
+/// The size in the unit of the offsets, UTF-16 code units on JavaScript
+/// and bytes on Erlang.
 @external(javascript, "./text_ffi.mjs", "size_of")
-fn size_of(text: String) -> Int {
+pub fn size_of(text: String) -> Int {
   bit_array.byte_size(bit_array.from_string(text))
 }
 

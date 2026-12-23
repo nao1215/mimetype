@@ -463,6 +463,19 @@ pub fn path_separator_with_a_combining_mark_test() {
   assert mimetype.filename_to_mime_type("x. png ") == png
 }
 
+pub fn longest_extension_test() {
+  let type_ = mimetype.parse("message/disposition-notification")
+  let extension = "disposition-notification"
+  assert mimetype.extension_to_mime_type(extension)
+    == result.replace_error(type_, Nil)
+  assert mimetype.filename_to_mime_type("x." <> string.uppercase(extension))
+    == result.replace_error(type_, Nil)
+  // The Kelvin sign is a capital k.
+  assert mimetype.extension_to_mime_type("m\u{212A}v")
+    == mimetype.extension_to_mime_type("mkv")
+  assert mimetype.extension_to_mime_type(string.repeat("a", 1000)) == Error(Nil)
+}
+
 pub fn only_the_name_and_the_extension_of_a_path_count_test() {
   let png = mimetype.extension_to_mime_type("png")
   assert mimetype.filename_to_mime_type("a.b/c\\d.e.png") == png

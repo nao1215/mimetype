@@ -390,11 +390,27 @@ fn detect_with(
   bytes: BitArray,
   detector: fn(BitArray) -> Result(String, Nil),
 ) -> Result(MimeType, Nil) {
+  let bytes = whole_bytes(bytes)
   use <- bool.guard(when: bytes == <<>>, return: Error(Nil))
   bit_array.slice(bytes, 0, detection_limit)
   |> result.unwrap(bytes)
   |> detector
   |> result.map(from_table)
+}
+
+// Drops the bits after the last whole byte. On the Erlang target
+// `bit_array.slice` fails on an array that has any.
+fn whole_bytes(bytes: BitArray) -> BitArray {
+  case bit_array.bit_size(bytes) % 8 {
+    0 -> bytes
+    extra -> {
+      let size = bit_array.bit_size(bytes) - extra
+      case bytes {
+        <<whole:bits-size(size), _:bits>> -> whole
+        _ -> bytes
+      }
+    }
+  }
 }
 
 /// Detects the MIME type from bytes and a file extension.
@@ -489,6 +505,7 @@ fn detect_with_hint(
 /// ```
 ///
 pub fn detect_charset(bytes: BitArray) -> Result(String, Nil) {
+  let bytes = whole_bytes(bytes)
   use <- bool.guard(when: bytes == <<>>, return: Error(Nil))
   charset_internal.detect(bytes)
 }

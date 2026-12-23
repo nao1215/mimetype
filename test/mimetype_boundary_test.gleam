@@ -435,3 +435,40 @@ pub fn only_the_name_and_the_extension_of_a_path_count_test() {
   use name <- list.each(["", ".", "..", ".png", "a/.png", "a.png/", "a.png."])
   assert mimetype.filename_to_mime_type(name) == Error(Nil)
 }
+
+// ---------------------------------------------------------------------------
+// Bit arrays that end inside a byte
+// ---------------------------------------------------------------------------
+
+// Detection reads whole bytes, so what is left of the last one is ignored.
+pub fn bits_after_the_last_byte_are_ignored_test() {
+  let inputs = [
+    <<>>,
+    <<0x89, "PNG":utf8, 0x0D, 0x0A, 0x1A, 0x0A>>,
+    <<0x1F, 0x8B>>,
+    <<"hello":utf8>>,
+    <<"[1,2]":utf8>>,
+    <<"{\"a\":":utf8>>,
+    <<"<svg>":utf8>>,
+    <<"PK":utf8, 3, 4, 0:size(208)>>,
+    <<0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1>>,
+    <<"héé":utf8>>,
+    <<"h":utf8, 0xE3>>,
+    ascii(3071),
+    ascii(3072),
+    <<ascii(3071):bits, 0>>,
+    <<ascii(3072):bits, 0>>,
+    <<ascii(3071):bits, 0xE3>>,
+  ]
+  use bytes <- list.each(inputs)
+  use size <- list.each([1, 3, 7])
+  let bits = <<bytes:bits, 0:size(size)>>
+  assert mimetype.detect(bits) == mimetype.detect(bytes)
+  assert mimetype.detect_signature_only(bits)
+    == mimetype.detect_signature_only(bytes)
+  assert mimetype.detect_with_extension(bits, "png")
+    == mimetype.detect_with_extension(bytes, "png")
+  assert mimetype.detect_with_filename(bits, "a.csv")
+    == mimetype.detect_with_filename(bytes, "a.csv")
+  assert charset(bits) == charset(bytes)
+}

@@ -5,6 +5,7 @@
 ////   spaces, and serialising twice is a no-op.
 //// - Detection only looks at the first 3072 bytes: anything appended
 ////   after them never changes the answer.
+//// - Bits after the last whole byte never change the answer.
 
 import gleam/bit_array
 import gleam/list
@@ -106,6 +107,25 @@ pub fn detect_only_reads_the_first_3072_bytes_test() -> Nil {
       // Bytes appended after the first 3072 are never read.
       assert mimetype.detect(bit_array.append(padded, junk))
         == mimetype.detect(padded)
+    },
+  )
+}
+
+pub fn bits_after_the_last_byte_never_change_detection_test() -> Nil {
+  metamon.forall(
+    generator.tuple3(
+      signature_gen(),
+      generator.bit_array(generator.range(from: 0, to: 40)),
+      generator.element_of([1, 2, 3, 4, 5, 6, 7]),
+    ),
+    fn(input) {
+      let #(signature, tail, size) = input
+      let bytes = bit_array.append(signature, tail)
+      let bits = <<bytes:bits, 1:size(size)>>
+      assert mimetype.detect(bits) == mimetype.detect(bytes)
+      assert mimetype.detect_signature_only(bits)
+        == mimetype.detect_signature_only(bytes)
+      assert mimetype.detect_charset(bits) == mimetype.detect_charset(bytes)
     },
   )
 }

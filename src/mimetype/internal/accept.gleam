@@ -5,6 +5,7 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
+import mimetype/internal/text
 
 /// Separates the weight from the `;`-separated segments that follow a
 /// media range or a value. Every parameter named `q` (in any case) is a
@@ -18,16 +19,15 @@ pub fn split_weight(
   case weights {
     [] -> Ok(#(parameters, 1.0))
     [weight, ..] ->
-      weight
-      |> string.split_once("=")
-      |> result.try(fn(pair) { parse_qvalue(string.trim(pair.1)) })
+      text.split_once(weight, on: "=")
+      |> result.try(fn(pair) { parse_qvalue(pair.1) })
       |> result.map(fn(quality) { #(parameters, quality) })
   }
 }
 
 fn is_weight(segment: String) -> Bool {
-  case string.split_once(segment, "=") {
-    Ok(#(name, _)) -> string.lowercase(string.trim(name)) == "q"
+  case text.split_once(segment, on: "=") {
+    Ok(#(name, _)) -> string.lowercase(name) == "q"
     Error(Nil) -> False
   }
 }
@@ -64,12 +64,11 @@ fn is_digit(grapheme: String) -> Bool {
 /// `Accept-Charset` or `Accept-Language`, lowercasing the value. Returns
 /// `Error(Nil)` when the weight is not a qvalue or the value is empty.
 pub fn parse_value(entry: String) -> Result(#(String, Float), Nil) {
-  let #(value, parameters) = case string.split(entry, on: ";") {
+  let #(value, parameters) = case text.split(entry, on: ";") {
     [value, ..parameters] -> #(value, parameters)
     [] -> #(entry, [])
   }
-  let value = value |> string.trim |> string.lowercase
   use #(_, quality) <- result.try(split_weight(parameters))
   use <- bool.guard(when: value == "", return: Error(Nil))
-  Ok(#(value, quality))
+  Ok(#(string.lowercase(value), quality))
 }

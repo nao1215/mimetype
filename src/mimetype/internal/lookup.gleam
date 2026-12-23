@@ -2,9 +2,13 @@
 ////
 //// The tables are generated from jshttp/mime-db into `internal/db`.
 
+import gleam/int
 import gleam/list
+import gleam/order
+import gleam/result
 import gleam/string
 import mimetype/internal/db
+import mimetype/internal/text
 
 /// Look up the essence for an extension in any case, with or without
 /// leading dots and surrounding whitespace.
@@ -42,9 +46,15 @@ fn canonical_essence(essence: String) -> String {
 ///
 /// `"  .JPG  "` → `"jpg"`. The result is the empty string when the
 /// caller passed something that contained nothing useful (`""`,
-/// `"."`, `"...."`, `"   "`, ...).
+/// `"."`, `"...."`, `"   "`, ...), and also for a text that is too long to
+/// be a known extension.
 fn normalize_extension(extension: String) -> String {
-  extension |> string.trim |> strip_leading_dots |> string.lowercase
+  let extension = extension |> text.trim |> strip_leading_dots
+  // The longest extension in the table has 24 characters.
+  case int.compare(text.size_of(extension), 256) {
+    order.Gt -> ""
+    order.Eq | order.Lt -> string.lowercase(extension)
+  }
 }
 
 fn strip_leading_dots(value: String) -> String {
@@ -67,25 +77,50 @@ fn strip_leading_dots(value: String) -> String {
 /// (`README`), and the empty string. The extension has been through
 /// `normalize_extension`.
 pub fn extension_from_filename(path: String) -> Result(String, Nil) {
-  case path |> basename |> string.split(".") |> list.reverse {
+  let name = basename(path)
+  case split(name, on: ".") |> list.reverse {
     [] | [_] | ["", ..] | [_, ""] -> Error(Nil)
     [extension, ..] -> Ok(normalize_extension(extension))
   }
 }
 
 fn basename(path: String) -> String {
-  let without_fragment = split_head(path, on: "#")
-  let without_query = split_head(without_fragment, on: "?")
-  let normalized = string.replace(without_query, "\\", "/")
-  case list.reverse(string.split(normalized, "/")) {
-    [name, ..] -> name
-    [] -> normalized
+  path
+  |> pick(list.first, on: "#")
+  |> pick(list.first, on: "?")
+  |> pick(list.last, on: "/")
+  |> pick(list.last, on: "\\")
+}
+
+fn pick(
+  value: String,
+  part: fn(List(String)) -> Result(String, Nil),
+  on separator: String,
+) -> String {
+  case split(value, on: separator) {
+    [_] -> value
+    parts -> part(parts) |> result.unwrap(value)
   }
 }
 
-fn split_head(value: String, on marker: String) -> String {
-  case string.split_once(value, on: marker) {
-    Ok(#(head, _)) -> head
-    Error(Nil) -> value
+/// Splits at every `separator`, also at one that a combining mark follows.
+/// `string.split` keeps those together on the Erlang target only.
+fn split(value: String, on separator: String) -> List(String) {
+  split_with(value, separator, [Global])
+}
+
+type SplitOption {
+  Global
+}
+
+@external(erlang, "binary", "split")
+fn split_with(
+  value: String,
+  separator: String,
+  _options: List(SplitOption),
+) -> List(String) {
+  case string.contains(value, separator) {
+    True -> string.split(value, on: separator)
+    False -> [value]
   }
 }

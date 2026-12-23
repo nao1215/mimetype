@@ -6,7 +6,7 @@
 
 `test/mimetype_test.gleam` checks parsing, extension lookup, every magic-number signature and the detection entry points with fixed inputs; `test/mimetype_accept_test.gleam` does the same for the `Accept` family of headers, including the examples of RFC 9110 section 12.5. It also checks that the first 32 bytes of a PNG, JPEG or WebP file are enough for `detect`, and how empty input is handled. `test/readme_test.gleam` runs the examples from the README and the doc comments. `test/mimetype_boundary_test.gleam` holds the boundary cases that mutation testing showed were missing. Tests use Gleam's `assert`.
 
-`test/mimetype_large_input_test.gleam` runs large and hostile inputs, such as a 100,000-byte OLE file or a long JSON array, with a fifth of the JavaScript call stack left. It fails when a loop over the input is not a direct tail call, which overflows on JavaScript only.
+`test/mimetype_large_input_test.gleam` runs large and hostile inputs, such as a 100,000-byte OLE file or a long JSON array, with a fifth of the JavaScript call stack left. It fails when a loop over the input is not a direct tail call, which overflows on JavaScript only. It also times the parsers on 40,000-character headers and file names against `string.to_graphemes`, which reads the text once, and fails when one takes more than 40 times as long.
 
 ## Public API
 
@@ -39,18 +39,19 @@
 
 ## Mutation testing
 
-`gleam run -m metamon/mutation` (metamon 0.23.0) mutates every module under `src/`: `==` and `!=` swapped, `<` and `<=`, `>` and `>=` moved across the boundary, `&&` and `||` swapped, `!` dropped, `True` and `False` swapped, and the arithmetic operators swapped, and runs `gleam test` on the Erlang target for each mutant. The MIME database tables live in the FFI files, so no module is excluded. `.github/workflows/mutation.yml` mutates the modules a pull request changes and fails on a survivor that `doc/mutation/baseline.json` does not list; the weekly run mutates every module. `just mutation` runs it locally and `just mutation-record` records the baseline. The score is (killed + timed out) / (killed + timed out + lived). The first run (2026-11-27) scored 98.2% with 5 survivors; a test for the escape in quoted values (`test/mimetype_boundary_test.gleam`) killed one of them, which raised the score to 98.5%. Two more were in checks for an empty essence, which no `MimeType` has; removing those checks brought it to 99.3%. The 2 left are equivalent mutants and stay in the baseline: the JSON sniffer passes `first: True` for a number that starts with a digit (1), and the digit is always read before the flag matters; and the ASCII case folding of the HTML patterns accepts `Z` (1), which no pattern contains in lower case.
+`gleam run -m metamon/mutation` (metamon 0.23.0) mutates every module under `src/`: `==` and `!=` swapped, `<` and `<=`, `>` and `>=` moved across the boundary, `&&` and `||` swapped, `!` dropped, `True` and `False` swapped, and the arithmetic operators swapped, and runs `gleam test` on the Erlang target for each mutant. The MIME database tables live in the FFI files, so no module is excluded. `text_ffi.mjs` is not mutated either; the header tests run it on the JavaScript target. `.github/workflows/mutation.yml` mutates the modules a pull request changes and fails on a survivor that `doc/mutation/baseline.json` does not list; the weekly run mutates every module. `just mutation` runs it locally and `just mutation-record` records the baseline. The score is (killed + timed out) / (killed + timed out + lived). The first run (2026-11-27) scored 98.2% with 5 survivors; a test for the escape in quoted values (`test/mimetype_boundary_test.gleam`) killed one of them, which raised the score to 98.5%. Two more were in checks for an empty essence, which no `MimeType` has; removing those checks brought it to 99.3%. The 2 left are equivalent mutants and stay in the baseline: the JSON sniffer passes `first: True` for a number that starts with a digit (1), and the digit is always read before the flag matters; and the ASCII case folding of the HTML patterns accepts `Z` (1), which no pattern contains in lower case.
 
 <!-- mutation:start -->
 | Module | Killed | Lived | Timed out | Score |
 |---|---:|---:|---:|---:|
-| `mimetype` | 6 | 0 | 0 | 100.0% |
-| `mimetype/accept` | 21 | 0 | 0 | 100.0% |
+| `mimetype` | 8 | 0 | 0 | 100.0% |
+| `mimetype/accept` | 22 | 0 | 0 | 100.0% |
 | `mimetype/internal/accept` | 10 | 0 | 0 | 100.0% |
 | `mimetype/internal/charset` | 69 | 0 | 0 | 100.0% |
 | `mimetype/internal/hierarchy` | 1 | 0 | 0 | 100.0% |
 | `mimetype/internal/magic` | 99 | 2 | 0 | 98.0% |
-| `mimetype/internal/parse` | 43 | 0 | 0 | 100.0% |
+| `mimetype/internal/parse` | 13 | 0 | 0 | 100.0% |
 | `mimetype/internal/predicates` | 17 | 0 | 0 | 100.0% |
-| all | 266 | 2 | 0 | 99.3% |
+| `mimetype/internal/text` | 49 | 0 | 0 | 100.0% |
+| all | 288 | 2 | 0 | 99.3% |
 <!-- mutation:end -->

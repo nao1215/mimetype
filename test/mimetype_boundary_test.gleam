@@ -232,6 +232,18 @@ pub fn zip_walk_stops_at_an_empty_name_test() {
   assert detected(<<empty:bits, manifest:bits>>) == Ok("application/zip")
 }
 
+// A byte order mark is part of the name.
+pub fn zip_entry_name_with_a_byte_order_mark_test() {
+  let types = zip_entry("[Content_Types].xml", <<>>, <<>>)
+  let word = fn(name) { zip_entry(name, <<>>, <<>>) }
+  assert detected(<<types:bits, word("word/a"):bits>>)
+    == Ok(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+  assert detected(<<types:bits, word("\u{FEFF}word/a"):bits>>)
+    == Ok("application/zip")
+}
+
 // A value nested more than 256 levels deep is not JSON.
 pub fn json_depth_limit_test() {
   let open = fn(count) { bit_array.from_string(string.repeat("[", count)) }
@@ -326,4 +338,188 @@ pub fn json_cut_inside_a_member_name_test() {
   assert mimetype.detect(<<"{\"na":utf8>>) == Ok(mt("application/json"))
   assert mimetype.detect(<<"{\"name\"":utf8>>) == Ok(mt("application/json"))
   assert mimetype.detect(<<"{\"name\" 1":utf8>>) == Ok(mt("text/plain"))
+}
+
+// ---------------------------------------------------------------------------
+// Combining marks
+// ---------------------------------------------------------------------------
+
+// A separator, a quote or a space that carries a combining mark is another
+// character in a header.
+pub fn header_separator_with_a_combining_mark_test() {
+  let mark = "\u{0301}"
+  assert mimetype.parse("a/b; x=1;" <> mark <> " y=2")
+    == mimetype.parse("a/b; x=\"1;" <> mark <> " y=2\"")
+  assert mimetype.parse_strict("a/b; x=" <> mark)
+    == Error(mimetype.MalformedParameter("x=" <> mark))
+  assert mimetype.parse("a/b; x=" <> mark) == mimetype.parse("a/b")
+  assert mimetype.parse("a/b; x= " <> mark)
+    |> result.try(fn(mime) {
+      mimetype.parameter(mime, "x")
+      |> result.replace_error(mimetype.EmptyMimeType)
+    })
+    == Ok(" " <> mark)
+  assert mimetype.parse(" " <> mark)
+    == Error(mimetype.InvalidMimeType(" " <> mark))
+  assert accept.parse_values("a; q=0.5, b;" <> mark <> "q=0.5")
+    == Ok([
+      accept.ValueItem("a", 0.5),
+      accept.ValueItem("b;" <> mark <> "q=0.5", 1.0),
+    ])
+  assert accept.parse_values("a;" <> " " <> mark)
+    == Ok([accept.ValueItem("a", 1.0)])
+  assert accept.parse_values(" " <> mark)
+    == Ok([accept.ValueItem(" " <> mark, 1.0)])
+  assert accept.parse("a/b;q=" <> mark <> "0.5")
+    == Ok([accept.AcceptItem(accept.Specific(mt("a/b")), 1.0)])
+}
+
+// U+0600 forms one grapheme with the character after it, which stays a
+// separator or a space, except for the `;` between parameters.
+pub fn header_separator_after_a_prepended_mark_test() {
+  let mark = "\u{0600}"
+  assert mimetype.parse("a/b; x" <> mark <> "=1")
+    == Error(mimetype.InvalidParameterName("x" <> mark))
+  assert mimetype.parse("a/b; x" <> mark <> " =1")
+    == Error(mimetype.InvalidParameterName("x" <> mark))
+  assert mimetype.parse("a/b; x=1" <> mark <> " ")
+    == mimetype.parse("a/b; x=1" <> mark)
+  assert mimetype.parse("a/b; x=1" <> mark <> ";y=2")
+    == mimetype.parse("a/b; x=\"1" <> mark <> ";y=2\"")
+  assert accept.parse_values("a" <> mark <> ";q=0.5")
+    == Ok([accept.ValueItem("a" <> mark, 0.5)])
+}
+
+// The characters before a separator or a quote decide only when they join
+// it, however many there are.
+pub fn wide_characters_around_a_separator_test() {
+  let prepended = [
+    "\u{0600}\u{0600}", "日本\u{0600}", "\u{110BD}", "é\u{110BD}\u{0600}",
+  ]
+  list.each(prepended, fn(text) {
+    assert accept.parse_values(text <> ";q=0.5")
+      == Ok([accept.ValueItem(text, 0.5)])
+    assert mimetype.parse("a/b;x=" <> text <> ";y=2")
+      == mimetype.parse("a/b;x=\"" <> text <> ";y=2\"")
+  })
+  list.each(["日", "日本", "é", "\u{1F600}", "e\u{0301}", "日\u{0301}"], fn(text) {
+    assert mimetype.parse("a/b;x=" <> text <> ";y=\"" <> text <> "\"")
+      == mimetype.parse("a/b; x=\"" <> text <> "\" ; y=" <> text)
+    assert mimetype.to_string(mt("a/b;x=\"" <> text <> "\\\"\""))
+      == "a/b; x=\"" <> text <> "\\\"\""
+  })
+  list.each(["\u{0301}\u{0302}", "\u{0301}\u{1F3FB}"], fn(marks) {
+    assert mimetype.parse("a/b;x=1;" <> marks <> "y=2")
+      == mimetype.parse("a/b;x=\"1;" <> marks <> "y=2\"")
+  })
+}
+
+pub fn quote_with_a_combining_mark_test() {
+  use mark <- list.each(["\u{0300}", "\u{0301}", "\u{200D}"])
+  let header = "a/b; x=\"1\"" <> mark <> ";\\\"2\""
+  assert mimetype.parameter(mt(header), "x") == Ok("1\"" <> mark <> ";\"2")
+  assert mimetype.to_string(mt(header)) == header
+}
+
+pub fn every_whitespace_character_is_trimmed_test() {
+  let whitespace = [
+    " ", "\t", "\n", "\r", "\r\n", "\u{000B}", "\f", "\u{0085}", "\u{200E}",
+    "\u{200F}", "\u{2028}", "\u{2029}",
+  ]
+  use space <- list.each(whitespace)
+  let around = fn(text) { space <> space <> text <> space <> space }
+  assert mimetype.parse(space) == Error(mimetype.EmptyMimeType)
+  assert mimetype.parse(
+      around("a/b") <> ";" <> around("x") <> "=" <> around("1"),
+    )
+    == mimetype.parse("a/b;x=1")
+  assert accept.parse_values(around("a") <> "," <> around(""))
+    == Ok([accept.ValueItem("a", 1.0)])
+  assert mimetype.extension_to_mime_type(around("png"))
+    == mimetype.extension_to_mime_type("png")
+  assert mimetype.extension_to_mime_type("p" <> space <> "ng") == Error(Nil)
+}
+
+// In a path the separators count whatever follows them, and a mark after
+// the last dot makes the extension an unknown one, like any other junk.
+pub fn path_separator_with_a_combining_mark_test() {
+  let png = mimetype.extension_to_mime_type("png")
+  use mark <- list.each(["\u{0301}", "\u{200D}", "\u{0903}", "\u{0001}"])
+  use name <- list.each([
+    "x." <> mark <> "png",
+    "x.." <> mark <> "png",
+    "x.." <> mark <> " png",
+    "x.png" <> mark,
+    "x#" <> mark <> ".png",
+    "x?" <> mark <> ".png",
+    "a.png/" <> mark <> "x",
+    "a.png\\" <> mark <> "x",
+    "a/" <> mark <> "png",
+  ])
+  assert mimetype.filename_to_mime_type(name) == Error(Nil)
+  assert mimetype.filename_to_mime_type("a/" <> mark <> "x.png") == png
+  assert mimetype.filename_to_mime_type("a\\" <> mark <> "x.png") == png
+  assert mimetype.filename_to_mime_type("x." <> mark <> ".png") == png
+  assert mimetype.filename_to_mime_type("x. png ") == png
+}
+
+pub fn longest_extension_test() {
+  let type_ = mimetype.parse("message/disposition-notification")
+  let extension = "disposition-notification"
+  assert mimetype.extension_to_mime_type(extension)
+    == result.replace_error(type_, Nil)
+  assert mimetype.filename_to_mime_type("x." <> string.uppercase(extension))
+    == result.replace_error(type_, Nil)
+  // The Kelvin sign is a capital k.
+  assert mimetype.extension_to_mime_type("m\u{212A}v")
+    == mimetype.extension_to_mime_type("mkv")
+  assert mimetype.extension_to_mime_type(string.repeat("a", 1000)) == Error(Nil)
+}
+
+pub fn only_the_name_and_the_extension_of_a_path_count_test() {
+  let png = mimetype.extension_to_mime_type("png")
+  assert mimetype.filename_to_mime_type("a.b/c\\d.e.png") == png
+  assert mimetype.filename_to_mime_type("a.b\\c/d.e.png") == png
+  assert mimetype.filename_to_mime_type("x.png?y.gif#z?w.gif") == png
+  assert mimetype.filename_to_mime_type("x.png#y.gif?z/w.gif#") == png
+  assert mimetype.filename_to_mime_type("a..png") == png
+  use name <- list.each(["", ".", "..", ".png", "a/.png", "a.png/", "a.png."])
+  assert mimetype.filename_to_mime_type(name) == Error(Nil)
+}
+
+// ---------------------------------------------------------------------------
+// Bit arrays that end inside a byte
+// ---------------------------------------------------------------------------
+
+// Detection reads whole bytes, so what is left of the last one is ignored.
+pub fn bits_after_the_last_byte_are_ignored_test() {
+  let inputs = [
+    <<>>,
+    <<0x89, "PNG":utf8, 0x0D, 0x0A, 0x1A, 0x0A>>,
+    <<0x1F, 0x8B>>,
+    <<"hello":utf8>>,
+    <<"[1,2]":utf8>>,
+    <<"{\"a\":":utf8>>,
+    <<"<svg>":utf8>>,
+    <<"PK":utf8, 3, 4, 0:size(208)>>,
+    <<0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1>>,
+    <<"héé":utf8>>,
+    <<"h":utf8, 0xE3>>,
+    ascii(3071),
+    ascii(3072),
+    <<ascii(3071):bits, 0>>,
+    <<ascii(3072):bits, 0>>,
+    <<ascii(3071):bits, 0xE3>>,
+  ]
+  use bytes <- list.each(inputs)
+  use size <- list.each([1, 3, 7])
+  let bits = <<bytes:bits, 0:size(size)>>
+  assert mimetype.detect(bits) == mimetype.detect(bytes)
+  assert mimetype.detect_signature_only(bits)
+    == mimetype.detect_signature_only(bytes)
+  assert mimetype.detect_with_extension(bits, "png")
+    == mimetype.detect_with_extension(bytes, "png")
+  assert mimetype.detect_with_filename(bits, "a.csv")
+    == mimetype.detect_with_filename(bytes, "a.csv")
+  assert charset(bits) == charset(bytes)
 }

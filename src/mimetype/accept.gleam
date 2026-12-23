@@ -26,6 +26,7 @@ import gleam/string
 import mimetype.{type MimeType}
 import mimetype/internal/accept as accept_internal
 import mimetype/internal/parse as parse_internal
+import mimetype/internal/text
 
 /// The media range of one `Accept` entry.
 pub type MediaRange {
@@ -99,14 +100,14 @@ pub fn parse(header: String) -> Result(List(AcceptItem), AcceptError) {
 }
 
 fn header_entries(header: String) -> List(String) {
-  parse_internal.split_unquoted(header, on: ",")
-  |> list.map(string.trim)
+  use <- bool.guard(when: header == "", return: [])
+  text.split_unquoted(header, on: ",")
   |> list.filter(fn(entry) { entry != "" })
 }
 
 fn parse_entry(entry: String) -> Result(AcceptItem, AcceptError) {
-  let #(range, segments) = case parse_internal.split_unquoted(entry, on: ";") {
-    [range, ..segments] -> #(string.trim(range), segments)
+  let #(range, segments) = case text.split_unquoted(entry, on: ";") {
+    [range, ..segments] -> #(range, segments)
     [] -> #(entry, [])
   }
   use #(parameters, quality) <- result.try(
@@ -128,12 +129,12 @@ fn parse_media_range(
     Ok(#("*", "*")) -> Ok(AnyType)
     Ok(#("*", _)) -> Error(Nil)
     Ok(#(type_, "*")) ->
-      case parse_internal.is_token(type_) {
+      case text.is_token(type_) {
         True -> Ok(TypeWildcard(type_:))
         False -> Error(Nil)
       }
     Ok(_) ->
-      [range, ..list.map(parameters, string.trim)]
+      [range, ..parameters]
       |> string.join("; ")
       |> mimetype.parse
       |> result.map(Specific)

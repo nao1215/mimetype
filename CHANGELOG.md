@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `parse`, `parse_strict`, `to_string`, `accept.parse` and `accept.parse_values` got much slower and used much more memory as the input grew. On JavaScript a 100,000-character header took about two seconds and 3 GB, and a quoted value of that length could run out of memory. The time and memory now grow in step with the length on both targets.
+- On JavaScript, a header or a file name with a long run of spaces before its last characters could keep `parse`, `extension_to_mime_type` or `filename_to_mime_type` busy for many seconds.
+- On JavaScript, a space or a separator followed by a combining mark was read differently in MIME types and `Accept` headers than on Erlang. Both targets now treat the pair as one character that is not a space or a separator.
+- `filename_to_mime_type` and `detect_with_filename` returned a type on Erlang and `Error(Nil)` on JavaScript for some file names with a combining mark after a dot, such as `"x..\u{301} png"`. Both now return `Error(Nil)`, because the mark makes the extension an unknown one.
+- The detection functions did not recognise a file on Erlang when the bit array ended inside a byte, so a PNG image was reported as `text/plain`. `detect_charset` returned `Error(Nil)` for such input on both targets. The bits after the last whole byte are now ignored.
+- On JavaScript, a ZIP archive with an entry name that starts with a byte order mark could be reported as a Word, Excel or PowerPoint file. It is now `application/zip`, as on Erlang.
+
 ## [0.29.2] - 2026-12-23
 
 ### Fixed

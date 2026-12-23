@@ -98,24 +98,26 @@ pub fn parse(header: String) -> Result(List(AcceptItem), AcceptError) {
   |> list.try_map(parse_entry)
 }
 
-fn header_entries(header: String) -> List(String) {
-  parse_internal.split_unquoted(header, on: ",")
-  |> list.map(string.trim)
-  |> list.filter(fn(entry) { entry != "" })
+// The non-empty entries of a list header, as graphemes.
+fn header_entries(header: String) -> List(List(String)) {
+  use <- bool.guard(when: header == "", return: [])
+  string.to_graphemes(header)
+  |> parse_internal.split_unquoted(on: ",")
+  |> list.filter(fn(entry) { entry != [] })
 }
 
-fn parse_entry(entry: String) -> Result(AcceptItem, AcceptError) {
+fn parse_entry(entry: List(String)) -> Result(AcceptItem, AcceptError) {
   let #(range, segments) = case parse_internal.split_unquoted(entry, on: ";") {
-    [range, ..segments] -> #(string.trim(range), segments)
+    [range, ..segments] -> #(range, segments)
     [] -> #(entry, [])
   }
   use #(parameters, quality) <- result.try(
     accept_internal.split_weight(segments)
-    |> result.replace_error(InvalidQValue(raw: entry)),
+    |> result.replace_error(InvalidQValue(raw: string.concat(entry))),
   )
   use range <- result.try(
-    parse_media_range(range, parameters)
-    |> result.replace_error(InvalidMediaRange(raw: entry)),
+    parse_media_range(string.concat(range), list.map(parameters, string.concat))
+    |> result.replace_error(InvalidMediaRange(raw: string.concat(entry))),
   )
   Ok(AcceptItem(range:, quality:))
 }
@@ -133,7 +135,7 @@ fn parse_media_range(
         False -> Error(Nil)
       }
     Ok(_) ->
-      [range, ..list.map(parameters, string.trim)]
+      [range, ..parameters]
       |> string.join("; ")
       |> mimetype.parse
       |> result.map(Specific)
@@ -316,7 +318,7 @@ pub fn parse_values(header: String) -> Result(List(ValueItem), AcceptError) {
   |> list.try_map(fn(entry) {
     accept_internal.parse_value(entry)
     |> result.map(fn(pair) { ValueItem(value: pair.0, quality: pair.1) })
-    |> result.replace_error(InvalidQValue(raw: entry))
+    |> result.replace_error(InvalidQValue(raw: string.concat(entry)))
   })
 }
 

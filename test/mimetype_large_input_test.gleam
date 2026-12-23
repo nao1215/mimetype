@@ -4,10 +4,12 @@
 //// are the same on both targets.
 
 import gleam/bit_array
+import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
 import mimetype
+import mimetype/accept
 
 // Every overflow this file guards against started below 4,000 bytes.
 const size = 100_000
@@ -144,4 +146,65 @@ pub fn long_text_charset_with_little_stack_test() {
   ]
   assert near_stack_limit(fn() { list.map(inputs, mimetype.detect_charset) })
     == [Ok("us-ascii"), Ok("us-ascii"), Ok("utf-8"), Ok("us-ascii")]
+}
+
+// ---------------------------------------------------------------------------
+// Time
+// ---------------------------------------------------------------------------
+
+@external(erlang, "bench_ffi", "monotonic_ns")
+@external(javascript, "./bench_ffi.mjs", "monotonic_ns")
+fn monotonic_ns() -> Int
+
+fn elapsed(callback: fn() -> a) -> Int {
+  let start = monotonic_ns()
+  let _ = callback()
+  monotonic_ns() - start
+}
+
+fn fastest(callback: fn() -> a) -> Int {
+  [elapsed(callback), elapsed(callback), elapsed(callback)]
+  |> list.fold(elapsed(callback), int.min)
+}
+
+// Whether `callback` takes at most 40 times as long as cutting `text`
+// into graphemes, which reads the text once. Reading the rest of the
+// text again for every character takes hundreds of times as long.
+fn is_linear(text: String, callback: fn(String) -> a) -> Bool {
+  let unit = fastest(fn() { string.to_graphemes(text) })
+  fastest(fn() { callback(text) }) <= 40 * unit
+}
+
+pub fn long_headers_parse_in_linear_time_test() {
+  let size = 40_000
+  let headers = [
+    "text/html;a=" <> string.repeat("b", size),
+    "text/html;a=\"" <> string.repeat("\\\"", size / 2) <> "\"",
+    "text/html;a=" <> string.repeat("é", size),
+    "text/html" <> string.repeat(";a=b", size / 4),
+    "text/html;a=b" <> string.repeat(" ", size) <> "c",
+    "text/" <> string.repeat("b", size),
+  ]
+  use header <- list.each(headers)
+  assert is_linear(header, mimetype.parse)
+  assert is_linear(header, mimetype.parse_strict)
+  assert is_linear(header, accept.parse)
+}
+
+pub fn long_quoted_value_is_written_in_linear_time_test() {
+  let value = string.repeat("\\\"", 20_000)
+  let header = "text/html; a=\"" <> value <> "\""
+  let assert Ok(mime) = mimetype.parse(header)
+  assert mimetype.to_string(mime) == header
+  assert is_linear(header, fn(_) { mimetype.to_string(mime) })
+}
+
+pub fn long_accept_lists_parse_in_linear_time_test() {
+  let size = 40_000
+  assert is_linear(string.repeat("text/html;q=0.5,", size / 16), accept.parse)
+  assert is_linear(string.repeat("gzip;q=0.5,", size / 11), accept.parse_values)
+  assert is_linear(
+    "gzip;q=0.5" <> string.repeat(" ", size) <> "x",
+    accept.parse_values,
+  )
 }

@@ -5,6 +5,7 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
+import mimetype/internal/parse
 
 /// Separates the weight from the `;`-separated segments that follow a
 /// media range or a value. Every parameter named `q` (in any case) is a
@@ -12,22 +13,21 @@ import gleam/string
 /// decides. Returns the other segments and the weight, 1.0 when there
 /// is none, or `Error(Nil)` when the deciding value is not a qvalue.
 pub fn split_weight(
-  segments: List(String),
-) -> Result(#(List(String), Float), Nil) {
+  segments: List(List(String)),
+) -> Result(#(List(List(String)), Float), Nil) {
   let #(weights, parameters) = list.partition(segments, is_weight)
   case weights {
     [] -> Ok(#(parameters, 1.0))
     [weight, ..] ->
-      weight
-      |> string.split_once("=")
-      |> result.try(fn(pair) { parse_qvalue(string.trim(pair.1)) })
+      parse.split_once(weight, on: "=")
+      |> result.try(fn(pair) { parse_qvalue(string.concat(pair.1)) })
       |> result.map(fn(quality) { #(parameters, quality) })
   }
 }
 
-fn is_weight(segment: String) -> Bool {
-  case string.split_once(segment, "=") {
-    Ok(#(name, _)) -> string.lowercase(string.trim(name)) == "q"
+fn is_weight(segment: List(String)) -> Bool {
+  case parse.split_once(segment, on: "=") {
+    Ok(#(name, _)) -> name |> string.concat |> string.lowercase == "q"
     Error(Nil) -> False
   }
 }
@@ -63,13 +63,12 @@ fn is_digit(grapheme: String) -> Bool {
 /// Parses one `value[;q=...]` entry of `Accept-Encoding`,
 /// `Accept-Charset` or `Accept-Language`, lowercasing the value. Returns
 /// `Error(Nil)` when the weight is not a qvalue or the value is empty.
-pub fn parse_value(entry: String) -> Result(#(String, Float), Nil) {
-  let #(value, parameters) = case string.split(entry, on: ";") {
+pub fn parse_value(entry: List(String)) -> Result(#(String, Float), Nil) {
+  let #(value, parameters) = case parse.split(entry, on: ";") {
     [value, ..parameters] -> #(value, parameters)
     [] -> #(entry, [])
   }
-  let value = value |> string.trim |> string.lowercase
   use #(_, quality) <- result.try(split_weight(parameters))
-  use <- bool.guard(when: value == "", return: Error(Nil))
-  Ok(#(value, quality))
+  use <- bool.guard(when: value == [], return: Error(Nil))
+  Ok(#(value |> string.concat |> string.lowercase, quality))
 }

@@ -75,12 +75,11 @@ fn parse_string_with(
   input: String,
   strict strict: Bool,
 ) -> Result(#(String, List(#(String, String))), ParseFailure) {
-  let trimmed = string.trim(input)
-  use <- bool.guard(when: trimmed == "", return: Error(Empty))
-  case split_unquoted(trimmed, on: ";") {
+  use <- bool.guard(when: string.trim_start(input) == "", return: Error(Empty))
+  case input |> string.to_graphemes |> split_unquoted(on: ";") {
     [] -> Error(Empty)
     [head, ..rest] -> {
-      let essence_value = head |> string.trim |> string.lowercase
+      let essence_value = head |> string.concat |> string.lowercase
       use <- bool.guard(
         when: !valid_essence(essence_value),
         return: Error(InvalidEssence(input)),
@@ -121,51 +120,188 @@ pub fn serialise(
 /// neither whitespace, a control character, nor an HTTP separator
 /// (`(` `)` `<` `>` `@` `,` `;` `:` `\` `"` `/` `[` `]` `?` `=` `{` `}`).
 pub fn is_token(value: String) -> Bool {
-  use <- bool.guard(when: value == "", return: False)
-  string.to_utf_codepoints(value)
-  |> list.all(fn(codepoint) {
-    is_token_character(string.utf_codepoint_to_int(codepoint))
-  })
+  value != "" && has_only_token_characters(string.to_utf_codepoints(value))
 }
 
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
 
+// The text of a header is cut into graphemes once and handled as a list
+// from there on. `string.pop_grapheme` in a loop reads the whole rest of
+// the text again for every grapheme on the JavaScript target, and
+// `string.trim`, `string.split` and `string.split_once` disagree between
+// the targets on a space or a separator that carries a combining mark.
+// Here such a character is neither a space nor a separator.
+
 /// Split on every top-level `separator` (a single grapheme), keeping
 /// separators that sit inside a quoted-string attached to the
 /// surrounding value. A backslash inside a quoted-string escapes the
-/// next grapheme, so `\"` does not end the string.
-pub fn split_unquoted(value: String, on separator: String) -> List(String) {
-  split_unquoted_loop(value, separator, "", [], False, False)
-  |> list.reverse
+/// next grapheme, so `\"` does not end the string. The parts have no
+/// whitespace around them.
+pub fn split_unquoted(
+  graphemes: List(String),
+  on separator: String,
+) -> List(List(String)) {
+  split_unquoted_loop(graphemes, separator, [], [], Outside)
 }
 
+/// Where the scan is relative to a quoted-string.
+type Quoting {
+  Outside
+  Inside
+  /// Right after a backslash inside a quoted-string.
+  Escaped
+}
+
+// `part` holds the graphemes of the open part, last one first.
 fn split_unquoted_loop(
-  remaining: String,
+  remaining: List(String),
   separator: String,
-  current: String,
-  acc: List(String),
-  in_quote: Bool,
-  escape: Bool,
-) -> List(String) {
-  case string.pop_grapheme(remaining) {
-    Error(Nil) -> [current, ..acc]
-    Ok(#(grapheme, rest)) -> {
-      let #(current, acc, in_quote, escape) = case escape, grapheme, in_quote {
-        True, _, _ -> #(current <> grapheme, acc, in_quote, False)
-        False, "\\", True -> #(current <> grapheme, acc, in_quote, True)
-        False, "\"", _ -> #(current <> grapheme, acc, !in_quote, False)
-        False, _, False if grapheme == separator -> #(
-          "",
-          [current, ..acc],
-          False,
-          False,
-        )
-        False, _, _ -> #(current <> grapheme, acc, in_quote, False)
+  part: List(String),
+  parts: List(List(String)),
+  quoting: Quoting,
+) -> List(List(String)) {
+  case remaining {
+    [] -> list.reverse([trim_reversed(part), ..parts])
+    [grapheme, ..rest] ->
+      case quoting, grapheme {
+        Outside, _ if grapheme == separator -> {
+          let parts = [trim_reversed(part), ..parts]
+          split_unquoted_loop(rest, separator, [], parts, Outside)
+        }
+        Outside, "\"" | Escaped, _ ->
+          split_unquoted_loop(
+            rest,
+            separator,
+            [grapheme, ..part],
+            parts,
+            Inside,
+          )
+        Inside, "\\" ->
+          split_unquoted_loop(
+            rest,
+            separator,
+            [grapheme, ..part],
+            parts,
+            Escaped,
+          )
+        Inside, "\"" ->
+          split_unquoted_loop(
+            rest,
+            separator,
+            [grapheme, ..part],
+            parts,
+            Outside,
+          )
+        Outside, _ | Inside, _ ->
+          split_unquoted_loop(
+            rest,
+            separator,
+            [grapheme, ..part],
+            parts,
+            quoting,
+          )
       }
-      split_unquoted_loop(rest, separator, current, acc, in_quote, escape)
-    }
+  }
+}
+
+/// Split at the first `separator`, also inside quotes. The two parts have
+/// no whitespace around them. `Error(Nil)` when there is no separator.
+pub fn split_once(
+  graphemes: List(String),
+  on separator: String,
+) -> Result(#(List(String), List(String)), Nil) {
+  split_once_loop(graphemes, separator, [])
+}
+
+/// Split at every `separator`, also inside quotes. `graphemes` has no
+/// whitespace around it, and neither have the parts.
+pub fn split(
+  graphemes: List(String),
+  on separator: String,
+) -> List(List(String)) {
+  split_loop(graphemes, separator, [])
+}
+
+fn split_loop(
+  remaining: List(String),
+  separator: String,
+  parts: List(List(String)),
+) -> List(List(String)) {
+  case split_once(remaining, on: separator) {
+    Ok(#(part, rest)) -> split_loop(rest, separator, [part, ..parts])
+    Error(Nil) -> list.reverse([remaining, ..parts])
+  }
+}
+
+fn split_once_loop(
+  remaining: List(String),
+  separator: String,
+  before: List(String),
+) -> Result(#(List(String), List(String)), Nil) {
+  case remaining {
+    [] -> Error(Nil)
+    [grapheme, ..rest] ->
+      case string.ends_with(grapheme, separator) {
+        True -> {
+          let before = case without_last(grapheme, separator) {
+            "" -> before
+            prefix -> [prefix, ..before]
+          }
+          Ok(#(trim_reversed(before), trim_start(rest)))
+        }
+        False -> split_once_loop(rest, separator, [grapheme, ..before])
+      }
+  }
+}
+
+// A few characters, such as U+0600, form one grapheme with the character
+// after them. That one is still a space or a separator.
+fn without_last(grapheme: String, character: String) -> String {
+  use <- bool.guard(
+    when: !string.ends_with(grapheme, character),
+    return: grapheme,
+  )
+  grapheme |> string.split(on: character) |> string.concat
+}
+
+// Puts reversed graphemes in order, without the whitespace around them.
+fn trim_reversed(graphemes: List(String)) -> List(String) {
+  case trim_start(graphemes) {
+    [] -> []
+    [last, ..before] ->
+      [without_last(last, " "), ..before] |> list.reverse |> trim_start
+  }
+}
+
+fn trim_start(graphemes: List(String)) -> List(String) {
+  case graphemes {
+    [grapheme, ..rest] ->
+      case is_whitespace(grapheme) {
+        True -> trim_start(rest)
+        False -> graphemes
+      }
+    [] -> []
+  }
+}
+
+// The characters that `string.trim` removes (Unicode Pattern_White_Space).
+fn is_whitespace(grapheme: String) -> Bool {
+  case grapheme {
+    " "
+    | "\t"
+    | "\n"
+    | "\r"
+    | "\r\n"
+    | "\u{000B}"
+    | "\f"
+    | "\u{0085}"
+    | "\u{200E}"
+    | "\u{200F}"
+    | "\u{2028}"
+    | "\u{2029}" -> True
+    _ -> False
   }
 }
 
@@ -174,6 +310,12 @@ fn valid_essence(essence: String) -> Bool {
     Ok(#(type_, subtype)) -> is_token(type_) && is_token(subtype)
     Error(Nil) -> False
   }
+}
+
+fn has_only_token_characters(codepoints: List(UtfCodepoint)) -> Bool {
+  list.all(codepoints, fn(codepoint) {
+    is_token_character(string.utf_codepoint_to_int(codepoint))
+  })
 }
 
 fn is_token_character(codepoint: Int) -> Bool {
@@ -192,7 +334,7 @@ fn is_token_character(codepoint: Int) -> Bool {
 }
 
 fn parse_parameters(
-  segments: List(String),
+  segments: List(List(String)),
   strict: Bool,
 ) -> Result(List(#(String, String)), ParseFailure) {
   segments
@@ -210,21 +352,21 @@ fn parse_parameters(
 // control bytes inside a value abort in both modes, naming the parameter.
 fn parse_parameter_segment(
   acc: List(#(String, String)),
-  segment: String,
+  segment: List(String),
   strict: Bool,
 ) -> Result(List(#(String, String)), ParseFailure) {
-  case string.split_once(segment, on: "=") {
+  case split_once(segment, on: "=") {
     Error(Nil) ->
       case strict {
-        True -> Error(MalformedParameter(segment: string.trim(segment)))
+        True -> Error(MalformedParameter(segment: string.concat(segment)))
         False -> Ok(acc)
       }
     Ok(#(name, value)) -> {
-      let trimmed_name = string.trim(name)
-      let normalized_name = string.lowercase(trimmed_name)
-      let normalized_value = value |> string.trim |> unquote_value
+      let name = string.concat(name)
+      let normalized_name = string.lowercase(name)
+      let normalized_value = unquote_value(value)
       use <- bool.guard(when: normalized_name == "", return: case strict {
-        True -> Error(MalformedParameter(segment: string.trim(segment)))
+        True -> Error(MalformedParameter(segment: string.concat(segment)))
         False -> Ok(acc)
       })
       // RFC 9110 §5.6.6 / RFC 7230 §3.2.6: parameter-name = token.
@@ -236,9 +378,9 @@ fn parse_parameter_segment(
       // guard.
       use <- bool.guard(
         when: !is_token(normalized_name),
-        return: Error(InvalidParameterName(name: trimmed_name)),
+        return: Error(InvalidParameterName(name:)),
       )
-      case forbidden_control_byte(normalized_value) {
+      case forbidden_control_byte(<<normalized_value:utf8>>) {
         Ok(byte) ->
           Error(InvalidParameterValue(parameter: normalized_name, byte: byte))
         Error(Nil) -> Ok([#(normalized_name, normalized_value), ..acc])
@@ -251,61 +393,85 @@ fn parse_parameter_segment(
 /// value, or `Error(Nil)` if every byte is allowed.
 /// Allowed: HTAB (0x09) and every byte at or above 0x20 except DEL
 /// (0x7F). Rejected: 0x00-0x08, 0x0A-0x1F, 0x7F.
-fn forbidden_control_byte(value: String) -> Result(Int, Nil) {
-  string.to_utf_codepoints(value)
-  |> list.find(fn(codepoint) {
-    is_forbidden_control(string.utf_codepoint_to_int(codepoint))
-  })
-  |> result.map(string.utf_codepoint_to_int)
-}
-
-fn is_forbidden_control(codepoint: Int) -> Bool {
-  case codepoint {
-    9 -> False
-    127 -> True
-    _ if codepoint < 32 -> True
-    _ -> False
+fn forbidden_control_byte(value: BitArray) -> Result(Int, Nil) {
+  case value {
+    <<byte, _:bits>> if byte < 32 && byte != 9 || byte == 127 -> Ok(byte)
+    <<_, rest:bits>> -> forbidden_control_byte(rest)
+    _ -> Error(Nil)
   }
 }
 
 /// Wrap a parameter value for serialisation per RFC 7230 §3.2.6.
 fn quote_value(value: String) -> String {
-  use <- bool.guard(when: is_token(value), return: value)
-  "\"" <> escape_quoted(value, "") <> "\""
+  let codepoints = string.to_utf_codepoints(value)
+  use <- bool.guard(
+    when: value != "" && has_only_token_characters(codepoints),
+    return: value,
+  )
+  "\"" <> escape_quoted(value, codepoints) <> "\""
 }
 
-fn escape_quoted(remaining: String, acc: String) -> String {
-  case string.pop_grapheme(remaining) {
-    Error(Nil) -> acc
-    Ok(#("\"", rest)) -> escape_quoted(rest, acc <> "\\\"")
-    Ok(#("\\", rest)) -> escape_quoted(rest, acc <> "\\\\")
-    Ok(#(other, rest)) -> escape_quoted(rest, acc <> other)
+fn escape_quoted(value: String, codepoints: List(UtfCodepoint)) -> String {
+  // The first combining mark is U+0300. Below it every character is a
+  // grapheme, and cutting the text into them only takes time.
+  let has_no_marks =
+    list.all(codepoints, fn(codepoint) {
+      string.utf_codepoint_to_int(codepoint) < 0x300
+    })
+  case string.utf_codepoint(0x5C) {
+    Ok(backslash) if has_no_marks -> escape_codepoints(codepoints, backslash, [])
+    // A quote with a combining mark does not end a quoted-string, so it
+    // is not escaped.
+    _ -> value |> string.to_graphemes |> escape_graphemes("")
+  }
+}
+
+fn escape_codepoints(
+  remaining: List(UtfCodepoint),
+  backslash: UtfCodepoint,
+  acc: List(UtfCodepoint),
+) -> String {
+  case remaining {
+    [] -> acc |> list.reverse |> string.from_utf_codepoints
+    [codepoint, ..rest] ->
+      case string.utf_codepoint_to_int(codepoint) {
+        0x22 | 0x5C ->
+          escape_codepoints(rest, backslash, [codepoint, backslash, ..acc])
+        _ -> escape_codepoints(rest, backslash, [codepoint, ..acc])
+      }
+  }
+}
+
+fn escape_graphemes(remaining: List(String), acc: String) -> String {
+  case remaining {
+    [] -> acc
+    ["\"", ..rest] -> escape_graphemes(rest, acc <> "\\\"")
+    ["\\", ..rest] -> escape_graphemes(rest, acc <> "\\\\")
+    [other, ..rest] -> escape_graphemes(rest, acc <> other)
   }
 }
 
 /// Unwrap a parameter value from RFC 7230 §3.2.6 quoted-string form.
-fn unquote_value(value: String) -> String {
-  use <- bool.guard(
-    when: !{ string.starts_with(value, "\"") && string.ends_with(value, "\"") },
-    return: value,
-  )
-  // Reject the lone `"` case (length 1: starts AND ends match the
-  // same character, so the slice is empty but we'd otherwise
-  // discard the original character).
-  use <- bool.guard(when: string.length(value) < 2, return: value)
-  let inner = value |> string.drop_start(1) |> string.drop_end(1)
-  unescape_quoted(inner, "")
+fn unquote_value(graphemes: List(String)) -> String {
+  let value = string.concat(graphemes)
+  case graphemes {
+    // A lone `"` opens and closes nothing.
+    [_, _, ..] ->
+      case string.starts_with(value, "\"") && string.ends_with(value, "\"") {
+        True -> graphemes |> list.drop(1) |> unescape_quoted("")
+        False -> value
+      }
+    [] | [_] -> value
+  }
 }
 
-fn unescape_quoted(remaining: String, acc: String) -> String {
-  case string.pop_grapheme(remaining) {
-    Error(Nil) -> acc
-    Ok(#("\\", rest)) ->
-      case string.pop_grapheme(rest) {
-        Ok(#(escaped, after)) -> unescape_quoted(after, acc <> escaped)
-        // Trailing lone backslash: keep it as-is.
-        Error(Nil) -> acc <> "\\"
-      }
-    Ok(#(other, rest)) -> unescape_quoted(rest, acc <> other)
+// The last grapheme is the closing quote.
+fn unescape_quoted(remaining: List(String), acc: String) -> String {
+  case remaining {
+    [] | [_] -> acc
+    // Trailing lone backslash: keep it as-is.
+    ["\\", _] -> acc <> "\\"
+    ["\\", escaped, ..rest] -> unescape_quoted(rest, acc <> escaped)
+    [other, ..rest] -> unescape_quoted(rest, acc <> other)
   }
 }

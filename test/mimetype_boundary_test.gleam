@@ -327,3 +327,77 @@ pub fn json_cut_inside_a_member_name_test() {
   assert mimetype.detect(<<"{\"name\"":utf8>>) == Ok(mt("application/json"))
   assert mimetype.detect(<<"{\"name\" 1":utf8>>) == Ok(mt("text/plain"))
 }
+
+// ---------------------------------------------------------------------------
+// Combining marks
+// ---------------------------------------------------------------------------
+
+// A separator, a quote or a space that carries a combining mark is another
+// character in a header.
+pub fn header_separator_with_a_combining_mark_test() {
+  let mark = "\u{0301}"
+  assert mimetype.parse("a/b; x=1;" <> mark <> " y=2")
+    == mimetype.parse("a/b; x=\"1;" <> mark <> " y=2\"")
+  assert mimetype.parse_strict("a/b; x=" <> mark)
+    == Error(mimetype.MalformedParameter("x=" <> mark))
+  assert mimetype.parse("a/b; x=" <> mark) == mimetype.parse("a/b")
+  assert mimetype.parse("a/b; x= " <> mark)
+    |> result.try(fn(mime) {
+      mimetype.parameter(mime, "x")
+      |> result.replace_error(mimetype.EmptyMimeType)
+    })
+    == Ok(" " <> mark)
+  assert mimetype.parse(" " <> mark)
+    == Error(mimetype.InvalidMimeType(" " <> mark))
+  assert accept.parse_values("a; q=0.5, b;" <> mark <> "q=0.5")
+    == Ok([
+      accept.ValueItem("a", 0.5),
+      accept.ValueItem("b;" <> mark <> "q=0.5", 1.0),
+    ])
+  assert accept.parse_values(" " <> mark)
+    == Ok([accept.ValueItem(" " <> mark, 1.0)])
+  assert accept.parse("a/b;q=" <> mark <> "0.5")
+    == Ok([accept.AcceptItem(accept.Specific(mt("a/b")), 1.0)])
+}
+
+// U+0600 forms one grapheme with the character after it, which stays a
+// separator or a space, except for the `;` between parameters.
+pub fn header_separator_after_a_prepended_mark_test() {
+  let mark = "\u{0600}"
+  assert mimetype.parse("a/b; x" <> mark <> "=1")
+    == Error(mimetype.InvalidParameterName("x" <> mark))
+  assert mimetype.parse("a/b; x" <> mark <> " =1")
+    == Error(mimetype.InvalidParameterName("x" <> mark))
+  assert mimetype.parse("a/b; x=1" <> mark <> " ")
+    == mimetype.parse("a/b; x=1" <> mark)
+  assert mimetype.parse("a/b; x=1" <> mark <> ";y=2")
+    == mimetype.parse("a/b; x=\"1" <> mark <> ";y=2\"")
+  assert accept.parse_values("a" <> mark <> ";q=0.5")
+    == Ok([accept.ValueItem("a" <> mark, 0.5)])
+}
+
+pub fn quote_with_a_combining_mark_test() {
+  use mark <- list.each(["\u{0300}", "\u{0301}", "\u{200D}"])
+  let header = "a/b; x=\"1\"" <> mark <> ";\\\"2\""
+  assert mimetype.parameter(mt(header), "x") == Ok("1\"" <> mark <> ";\"2")
+  assert mimetype.to_string(mt(header)) == header
+}
+
+pub fn every_whitespace_character_is_trimmed_test() {
+  let whitespace = [
+    " ", "\t", "\n", "\r", "\r\n", "\u{000B}", "\f", "\u{0085}", "\u{200E}",
+    "\u{200F}", "\u{2028}", "\u{2029}",
+  ]
+  use space <- list.each(whitespace)
+  let around = fn(text) { space <> space <> text <> space <> space }
+  assert mimetype.parse(space) == Error(mimetype.EmptyMimeType)
+  assert mimetype.parse(
+      around("a/b") <> ";" <> around("x") <> "=" <> around("1"),
+    )
+    == mimetype.parse("a/b;x=1")
+  assert accept.parse_values(around("a") <> "," <> around(""))
+    == Ok([accept.ValueItem("a", 1.0)])
+  assert mimetype.extension_to_mime_type(around("png"))
+    == mimetype.extension_to_mime_type("png")
+  assert mimetype.extension_to_mime_type("p" <> space <> "ng") == Error(Nil)
+}

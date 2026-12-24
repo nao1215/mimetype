@@ -210,6 +210,10 @@ Steps for a new release `vX.Y.Z`:
    Verify both completed at https://hex.pm/packages/mimetype and
    https://github.com/nao1215/mimetype/releases.
 
+## AI assistants
+
+You may use an LLM to write a contribution. Do not add a `Co-authored-by:` trailer or a "Generated with" line for an AI tool. A pull request that has one is closed, because it shows this file was not read.
+
 ## License
 
 Contributions to this project are considered to be released under the
